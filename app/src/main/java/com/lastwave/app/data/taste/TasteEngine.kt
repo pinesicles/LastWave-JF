@@ -352,6 +352,9 @@ class TasteEngine @Inject constructor(
 
     fun cachedGenres(t: PlayableTrack): List<String> = genresByKey[keyOf(t)].orEmpty()
 
+    /** The genres of [t] (normalised): from the cache, else the server when it can be reached. Empty for songs that have none. */
+    suspend fun genresFor(t: PlayableTrack): List<String> = genresOf(t)
+
     private suspend fun genresOf(t: PlayableTrack): List<String> {
         val key = keyOf(t)
         genresByKey[key]?.let { return it }

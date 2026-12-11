@@ -196,16 +196,79 @@ class DjController @Inject constructor(
         _ui.update { it.copy(thumb = if (up) 1 else -1, message = if (up) null else "Noted. I'll ease off ${p.why}.") }
     }
 
-    /** "Not this kind of thing right now": skip to the next different category and remember it. */
+    /** The kind of category a pick belongs to: mood, genre, new, memory, artist, era or favourites. */
+    private fun kindOf(tag: String) = when {
+        tag.startsWith("mood:") -> "mood"
+        tag.startsWith("genre:") -> "genre"
+        tag == "explore" -> "new"
+        tag == "memory" -> "memory"
+        tag.startsWith("artist:") || tag == "seed" || tag == "similar" -> "artist"
+        tag.startsWith("era:") -> "era"
+        else -> "favourites"
+    }
+
+    /** What to move to when a category is skipped: a different kind (mood, genre, new, memory, favourites), in random order. */
+    private suspend fun otherCategories(skipKind: String): List<DjRequest> {
+        val current = (base as? DjRequest.Mood)?.name
+        val moods = engine.moodNames.filter { it != current }.shuffled().take(2).map { DjRequest.Mood(it) }
+        val genres = genreChips().filter { "genre:$it" !in avoid }.shuffled().take(2).map { DjRequest.Genre(it) }
+        val all = buildList<Pair<String, DjRequest>> {
+            moods.forEach { add("mood" to it) }
+            genres.forEach { add("genre" to it) }
+            add("new" to DjRequest.Discover)
+            add("memory" to DjRequest.BackInTime)
+            add("favourites" to DjRequest.Tops)
+        }
+        // Different kinds first, shuffled; the same kind last as a fallback.
+        return all.filter { it.first != skipKind }.shuffled().map { it.second } + all.filter { it.first == skipKind }.map { it.second }
+    }
+
+    /**
+     * "Not this kind of thing right now": drops everything of this category that's still lined up, remembers the skip, and
+     * moves on to a different kind of category (a mood, a genre, something new, a memory...), starting it straight away.
+     */
     fun skipCategory(player: MusicPlayer) {
         val p = _ui.value.nowPick
         if (p == null) { player.next(); return }
         if (p.tag != "explore") taste.feedback("cat", p.entities)
         avoid += p.tag
+        val skipKind = kindOf(p.tag)
         val st = player.state.value
-        val idx = ((st.currentIndex + 1) until st.queue.size).firstOrNull { picks[keyOf(st.queue[it])]?.tag != p.tag }
-        if (idx != null) player.seekToQueueItem(idx) else player.next()
+        // Everything of this category (or kind, for the DJ's own picks) still lined up goes.
+        var removed = 0
+        for (i in st.queue.indices.reversed()) {
+            if (i <= st.currentIndex) break
+            val q = picks[keyOf(st.queue[i])] ?: continue
+            if (q.tag == p.tag) { player.removeQueueItem(i); removed++ }
+        }
+        val remaining = st.queue.size - removed
         _ui.update { it.copy(message = "Okay, no more ${p.why} for now.") }
+        if (planning) { player.next(); return }
+        planning = true
+        scope.launch {
+            try {
+                var chosen: DjRequest? = null
+                var set: DjSet? = null
+                for (req in otherCategories(skipKind)) {
+                    val s = runCatching { engine.plan(req, st.queue, avoid, intro = false) }.getOrNull()
+                    if (s != null && s.picks.size >= 2) { chosen = req; set = s; break }
+                }
+                if (chosen == null || set == null) { player.next(); return@launch }
+                base = chosen
+                pendingNote = pick3("Let's try something different.", "Okay, switching it up.", "Moving on to something else.")
+                val batch = decorate(set.picks, null)
+                batch.forEach { picks[keyOf(it.track)] = it; player.addToQueue(it.track) }
+                lastBatchGenres = batch.map { it.tag }.filter { it.startsWith("genre:") }.ifEmpty { lastBatchGenres }
+                _ui.update { it.copy(request = chosen.label, message = "Okay, no more ${p.why}. Trying ${chosen.label}.") }
+                // The new songs go in at the end of the queue; jump to the first of them once they are there.
+                val target = remaining
+                var tries = 0
+                while (player.state.value.queue.size <= target && tries++ < 40) kotlinx.coroutines.delay(50)
+                if (player.state.value.queue.size > target) player.seekToQueueItem(target)
+            } finally {
+                planning = false
+            }
+        }
     }
 
     /** Suggestion chips for the request bar: what you like around now, else any genre. */

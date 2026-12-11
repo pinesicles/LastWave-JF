@@ -2329,6 +2329,9 @@ internal fun FullPlayer(
                                                     }
                                                 }
                                             }
+                                            // JellyWave: genre tag; opens the genre page.
+                                            Spacer(Modifier.height(6.dp))
+                                            com.lastwave.app.ui.genre.GenreTag(track, playerForeground)
                                         }
 
                                         Spacer(Modifier.width(12.dp))
