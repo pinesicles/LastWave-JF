@@ -106,4 +106,39 @@ object DjScript {
         if (mode >= 2 && next != null) parts += pick("And coming up, ${nm(next)}.", "After this, ${nm(next)}.", "Up next, ${nm(next)}.")
         return parts.joinToString(" ")
     }
+
+    /** DJ: names the category swap that is coming, in a sentence or two. Null when nothing changed. */
+    fun swap(tag: String, why: String, cur: PlayableTrack, note: String?): String {
+        fun nm(t: PlayableTrack) = "${say(t.title)} by ${sayArtist(t.artist)}"
+        val what = when {
+            tag.startsWith("genre:") -> "some ${tag.removePrefix("genre:")}"
+            tag == "explore" -> "something new"
+            tag == "memory" -> "something from your past"
+            tag.startsWith("mood:") -> why
+            tag == "favourites" || tag == "tops" -> "one of your favourites"
+            tag.startsWith("era:") -> why
+            tag.startsWith("artist:") -> why.removeSuffix(" and artists like them").let { if (it.isBlank()) "an artist you like" else "some $it" }
+            else -> why
+        }
+        val head = pick("Up next, $what.", "Switching to $what.", "Coming up, $what.", "Next, $what.")
+        val noteText = note?.trim()?.takeIf { it.isNotEmpty() }?.let { n -> if (n.last() in ".!?") n else "$n." }
+        val body = if ((0..1).random() == 0) "$head ${nm(cur)}." else head
+        return listOfNotNull(noteText?.replaceFirstChar { it.uppercase() }, body).joinToString(" ")
+    }
+
+    /** Radio host: back-announces what just played, introduces what is on, and teases what's coming up. */
+    fun radio(station: String?, cur: PlayableTrack, prev: PlayableTrack?, next: PlayableTrack?, note: String?): String {
+        fun nm(t: PlayableTrack) = "${say(t.title)} by ${sayArtist(t.artist)}"
+        val parts = ArrayList<String>()
+        note?.trim()?.takeIf { it.isNotEmpty() }?.let { n -> parts += n.replaceFirstChar { c -> c.uppercase() }.let { x -> if (x.last() in ".!?") x else "$x." } }
+        if (prev != null && (0..3).random() != 0) {
+            parts += pick("That was ${nm(prev)}.", "You just heard ${nm(prev)}.", "${nm(prev)}, and that was a good one.")
+        }
+        if (station != null && (0..3).random() == 0) parts += pick("You're listening to $station.", "This is $station.", "Still with you on $station.")
+        parts += pick("Now, ${nm(cur)}.", "Here's ${nm(cur)}.", "On now, ${nm(cur)}.", "This is ${nm(cur)}.")
+        if (next != null && (0..3).random() != 0) {
+            parts += pick("Coming up, ${nm(next)}.", "Stay with me, ${nm(next)} is next.", "After this, ${nm(next)}.", "Up next, ${nm(next)}.")
+        }
+        return parts.joinToString(" ")
+    }
 }

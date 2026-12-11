@@ -1379,12 +1379,16 @@ internal fun FullPlayer(
                         }
                 )
             }
-            if (headerBarVisible && JwPlayerPrefs.glassStatusBar) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = headerBarVisible && JwPlayerPrefs.glassStatusBar,
+                modifier = Modifier.align(Alignment.TopCenter),
+                enter = androidx.compose.animation.fadeIn(tween(220)),
+                exit = androidx.compose.animation.fadeOut(tween(160)),
+            ) {
                 val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val longPull = JwPlayerPrefs.glassStatusLong
                 Box(
                     Modifier
-                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(if (longPull) statusTop + 72.dp else statusTop)
                         .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
@@ -1396,7 +1400,7 @@ internal fun FullPlayer(
                             )
                         }
                         .clip(androidx.compose.ui.graphics.RectangleShape)
-                        .background(liquidGlassContainerColor(Color.Black.copy(alpha = 0.30f)))
+                        .background(Color.Black.copy(alpha = 0.34f))
                         .liquidGlassChrome(androidx.compose.ui.graphics.RectangleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls)
                 )
             }

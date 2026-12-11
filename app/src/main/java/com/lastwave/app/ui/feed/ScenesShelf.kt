@@ -118,7 +118,7 @@ fun ScenesShelf() {
                     look = lookOf(sc), title = sc.label,
                     subtitle = if (now) cap(fit.label) else cap(sc.mood),
                     now = now, busy = busy == sc.id, busyElsewhere = busy != null,
-                    onRadio = { dj.start(player, DjRequest.Mood(cap(sc.mood))) },
+                    onRadio = { dj.start(player, DjRequest.Mood(cap(sc.mood)), asRadio = true) },
                     onPlaylist = {
                         busy = sc.id
                         scope.launch {

@@ -30,6 +30,8 @@ data class DjUi(
     /** 1 = thumbs up on the current pick, -1 = down, 0 = none yet. */
     val thumb: Int = 0,
     val voiceOn: Boolean = true,
+    /** "dj" (starts as Pick for me, can be pushed in a direction) or "radio" (one chosen genre, era, mood or artist). */
+    val mode: String = "dj",
     val message: String? = null,
 )
 
@@ -54,6 +56,10 @@ class DjController @Inject constructor(
     private val avoid = HashSet<String>()
     private val quickSkips = HashMap<String, Int>()
     private var base: DjRequest = DjRequest.Auto
+    private var radio = false
+    /** DJ only: the direction the listener pushed it in, applied to the next [leanBatches] batches. */
+    private var lean: DjRequest? = null
+    private var leanBatches = 0
     private var watchJob: Job? = null
     private var progressJob: Job? = null
     /** Tracks whose line already played early (over the end of the previous song). */
@@ -84,12 +90,26 @@ class DjController @Inject constructor(
             if (line != null) {
                 sinceLine = 0
                 if (note != null) { line = note.trim() + " " + line; pendingNote = null }
-            } else {
+            } else if (radio) {
+                // Radio: a host who talks every song or two about what just played and what's coming up.
                 sinceLine++
                 if (note != null || sinceLine >= gap) {
-                    line = DjScript.patter(p.tag, p.why, p.track, prev, next, note, tagChanged = p.tag != prevTag)
+                    val station = when (val r = base) {
+                        is DjRequest.Genre -> "${r.name} radio"
+                        is DjRequest.Mood -> "${r.name} radio"
+                        is DjRequest.Era -> "${r.label} radio"
+                        else -> null
+                    }
+                    line = DjScript.radio(station, p.track, prev, next, note)
                     if (note != null) pendingNote = null
-                    sinceLine = 0; gap = (2..3).random()
+                    sinceLine = 0; gap = (1..2).random()
+                }
+            } else {
+                // DJ: only speaks when the category changes, to say what's coming up.
+                val changed = prevTag != null && p.tag != prevTag
+                if (note != null || changed) {
+                    line = DjScript.swap(p.tag, p.why, p.track, note)
+                    if (note != null) pendingNote = null
                 }
             }
             prev = p.track; prevTag = p.tag
@@ -144,16 +164,22 @@ class DjController @Inject constructor(
     private fun keyOf(t: com.lastwave.app.playback.PlayableTrack) = t.internalTrackId ?: (TasteEngine.norm(t.artist) + "|" + TasteEngine.norm(t.title))
 
     /** Starts (or restarts) the DJ with [request]. The first song begins as soon as the set is ready. */
-    fun start(player: MusicPlayer, request: DjRequest) {
+    fun start(player: MusicPlayer, request: DjRequest, asRadio: Boolean = false) {
+        // A request while the DJ is on just pushes it in that direction; it doesn't restart.
+        if (!asRadio && _ui.value.active && !radio) { nudge(player, request); return }
         watchJob?.cancel(); progressJob?.cancel(); spokenEarly.clear(); preDucked.clear(); speakJob?.cancel(); voice.stop()
-        base = request; avoid.clear(); quickSkips.clear(); picks.clear(); lastKey = null
-        sinceLine = 0; gap = 2; pendingNote = null; batchNo = 0; lastBatchGenres = emptyList()
+        this.radio = asRadio
+        base = if (asRadio) request else DjRequest.Auto
+        lean = if (!asRadio && request !is DjRequest.Auto) request else null
+        leanBatches = if (lean != null) 2 else 0
+        avoid.clear(); quickSkips.clear(); picks.clear(); lastKey = null
+        sinceLine = 0; gap = if (asRadio) 1 else 2; pendingNote = null; batchNo = 0; lastBatchGenres = emptyList()
         com.lastwave.app.data.taste.PlaySource.dj = true; DjDrift.reset()
-        _ui.update { it.copy(active = true, request = request.label, planning = true, nowPick = null, thumb = 0, message = null) }
+        _ui.update { it.copy(active = true, request = labelNow(), mode = if (asRadio) "radio" else "dj", planning = true, nowPick = null, thumb = 0, message = null) }
         planning = true
         scope.launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { engine.analyzeEnergy() } }
         scope.launch {
-            val set = runCatching { engine.plan(request, emptyList(), avoid) }.getOrNull()
+            val set = runCatching { if (lean != null) blend(lean!!, emptyList(), intro = true) else engine.plan(base, emptyList(), avoid) }.getOrNull()
             planning = false
             if (set == null || set.picks.isEmpty()) {
                 _ui.update { it.copy(active = false, planning = false, message = "I couldn't find anything to play. Your server may be unreachable and nothing suitable is downloaded yet.") }
@@ -196,6 +222,62 @@ class DjController @Inject constructor(
         _ui.update { it.copy(thumb = if (up) 1 else -1, message = if (up) null else "Noted. I'll ease off ${p.why}.") }
     }
 
+    /** A spoken or typed ask with no mode: pushes a running DJ; otherwise a genre, mood or decade starts a radio, and a song or artist starts the DJ leaning that way. */
+    fun ask(player: MusicPlayer, request: DjRequest) {
+        val specific = request is DjRequest.Song || request is DjRequest.Artist
+        start(player, request, asRadio = !specific && !(_ui.value.active && !radio))
+    }
+
+    /** What the bar shows: "Pick for me", plus the direction it has been pushed in. */
+    private fun labelNow(): String = if (radio) base.label else lean?.let { "Pick for me, leaning ${it.label}" } ?: "Pick for me"
+
+    /** A DJ batch pushed toward [dir]: mostly that, with the usual picks mixed in. */
+    private suspend fun blend(dir: DjRequest, queue: List<com.lastwave.app.playback.PlayableTrack>, intro: Boolean): DjSet? {
+        val leanFirst = dir is DjRequest.Song || dir is DjRequest.Artist
+        val a = engine.plan(dir, queue, avoid, size = 4, intro = intro && leanFirst)
+        val b = engine.plan(DjRequest.Auto, queue + a.picks.map { it.track }, avoid, size = 2, intro = intro && !leanFirst)
+        if (a.picks.isEmpty() && b.picks.isEmpty()) return null
+        val order = if (leanFirst) "aabaab" else "baabaa"
+        val ai = a.picks.iterator(); val bi = b.picks.iterator()
+        val out = ArrayList<DjPick>()
+        for (c in order) { val it = if (c == 'a') ai else bi; if (it.hasNext()) out += it.next() }
+        while (ai.hasNext()) out += ai.next()
+        while (bi.hasNext()) out += bi.next()
+        return DjSet(a.theme, out)
+    }
+
+    /** DJ: push it in a direction (a genre, mood, era, artist, song...). The queue ahead is replaced; after a couple of batches it eases back to Pick for me. */
+    fun nudge(player: MusicPlayer, request: DjRequest) {
+        if (request is DjRequest.Auto) {
+            lean = null; leanBatches = 0
+            _ui.update { it.copy(request = labelNow(), message = "Back to picking for you.") }
+            return
+        }
+        lean = request; leanBatches = 2
+        if (planning) { _ui.update { it.copy(request = labelNow()) }; return }
+        planning = true
+        _ui.update { it.copy(request = labelNow(), message = "Leaning toward ${request.label}.") }
+        scope.launch {
+            try {
+                val st = player.state.value
+                var removed = 0
+                for (i in st.queue.indices.reversed()) {
+                    if (i <= st.currentIndex) break
+                    if (picks[keyOf(st.queue[i])] != null) { player.removeQueueItem(i); removed++ }
+                }
+                val kept = st.queue.take(st.currentIndex + 1) + st.queue.drop(st.currentIndex + 1).filter { picks[keyOf(it)] == null }
+                val set = runCatching { blend(request, kept, intro = false) }.getOrNull()
+                if (set == null) { lean = null; leanBatches = 0; _ui.update { it.copy(request = labelNow(), message = "I couldn't find anything for ${request.label}.") }; return@launch }
+                pendingNote = pick3("Okay, leaning into ${request.label}.", "Sure, a bit more ${request.label}.", "Got it, let's go toward ${request.label}.")
+                leanBatches = 1 // this batch is the first of the two
+                val batch = decorate(set.picks, st.current)
+                batch.forEach { picks[keyOf(it.track)] = it; player.addToQueue(it.track) }
+            } finally {
+                planning = false
+            }
+        }
+    }
+
     /** The kind of category a pick belongs to: mood, genre, new, memory, artist, era or favourites. */
     private fun kindOf(tag: String) = when {
         tag.startsWith("mood:") -> "mood"
@@ -229,7 +311,7 @@ class DjController @Inject constructor(
      */
     fun skipCategory(player: MusicPlayer) {
         val p = _ui.value.nowPick
-        if (p == null) { player.next(); return }
+        if (p == null || radio) { player.next(); return }
         if (p.tag != "explore") taste.feedback("cat", p.entities)
         avoid += p.tag
         val skipKind = kindOf(p.tag)
@@ -254,12 +336,12 @@ class DjController @Inject constructor(
                     if (s != null && s.picks.size >= 2) { chosen = req; set = s; break }
                 }
                 if (chosen == null || set == null) { player.next(); return@launch }
-                base = chosen
+                lean = chosen; leanBatches = 2
                 pendingNote = pick3("Let's try something different.", "Okay, switching it up.", "Moving on to something else.")
                 val batch = decorate(set.picks, null)
                 batch.forEach { picks[keyOf(it.track)] = it; player.addToQueue(it.track) }
                 lastBatchGenres = batch.map { it.tag }.filter { it.startsWith("genre:") }.ifEmpty { lastBatchGenres }
-                _ui.update { it.copy(request = chosen.label, message = "Okay, no more ${p.why}. Trying ${chosen.label}.") }
+                _ui.update { it.copy(request = labelNow(), message = "Okay, no more ${p.why}. Trying ${chosen.label}.") }
                 // The new songs go in at the end of the queue; jump to the first of them once they are there.
                 val target = remaining
                 var tries = 0
@@ -386,11 +468,17 @@ class DjController @Inject constructor(
             scope.launch {
                 val req = driftedContinuation()
                 batchNo++
+                val leanNow = if (!radio) lean else null
                 // Every other top-up of a "pick for me" set steps away from the genres just played, and says so.
-                val pivot = base == DjRequest.Auto && batchNo % 2 == 0 && lastBatchGenres.isNotEmpty() && pendingNote == null
+                val pivot = leanNow == null && base == DjRequest.Auto && batchNo % 2 == 0 && lastBatchGenres.isNotEmpty() && pendingNote == null
                 var next = runCatching {
-                    engine.plan(req, st.queue, if (pivot) avoid + lastBatchGenres else avoid, intro = false)
+                    if (leanNow != null) blend(leanNow, st.queue, intro = false)
+                    else engine.plan(req, st.queue, if (pivot) avoid + lastBatchGenres else avoid, intro = false)
                 }.getOrNull()
+                if (leanNow != null) {
+                    leanBatches--
+                    if (leanBatches <= 0) { lean = null; pendingNote = pendingNote ?: "Easing back to your usual mix."; _ui.update { it.copy(request = labelNow()) } }
+                }
                 if (pivot && next != null && next.picks.size >= 3) pendingNote = pick3("Let's switch things up.", "Time to change it up a little.", "Let's go somewhere different.")
                 else if (pivot) next = runCatching { engine.plan(req, st.queue, avoid, intro = false) }.getOrNull()
                 if (next != null) {

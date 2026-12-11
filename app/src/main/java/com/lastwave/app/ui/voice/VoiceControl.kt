@@ -172,7 +172,7 @@ class VoiceControl @Inject constructor(
         // Bare asks the DJ understands without a verb: "something chill", "the 80s", "my tops".
         if (n.split(' ').size <= 6) {
             val req = runCatching { dj.engine.parse(n) }.getOrNull()
-            if (req != null && req !is DjRequest.Auto) { dj.start(player, req); return "Playing ${req.label}" }
+            if (req != null && req !is DjRequest.Auto) { dj.ask(player, req); return "Playing ${req.label}" }
         }
         return "Didn't understand \"$said\""
     }
@@ -181,7 +181,7 @@ class VoiceControl @Inject constructor(
     private suspend fun playByName(dj: DjController, what: String): String {
         val req = runCatching { dj.engine.parse(what) }.getOrNull()
         if (req == null || req is DjRequest.Auto) return "Couldn't find $what"
-        dj.start(player, req)
+        dj.ask(player, req)
         return "Playing ${req.label}"
     }
 }

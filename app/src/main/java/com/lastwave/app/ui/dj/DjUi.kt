@@ -114,7 +114,8 @@ fun DjSheet(player: MusicPlayer, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { genres = dj.genreChips() }
 
     val talk = rememberDjTalk(player)
-    fun go(r: DjRequest) = dj.start(player, r)
+    var tab by remember { mutableStateOf(if (ui.active && ui.mode == "radio") 1 else 0) }
+    fun go(r: DjRequest) = if (tab == 1) dj.start(player, r, asRadio = true) else dj.start(player, r)
     fun ask() {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -132,12 +133,31 @@ fun DjSheet(player: MusicPlayer, onDismiss: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            DjHero(ui.active, ui.request)
+            DjHero(ui.active, ui.request, radio = if (ui.active) ui.mode == "radio" else tab == 1)
+            Row(
+                Modifier.fillMaxWidth().clip(CircleShape).background(Glass).border(1.dp, GlassLine, CircleShape).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf("DJ", "Radio").forEachIndexed { i, label ->
+                    Text(
+                        label, Modifier.weight(1f).clip(CircleShape)
+                            .background(if (tab == i) DjMagenta.copy(alpha = 0.85f) else Color.Transparent)
+                            .clickable { tab = i }.padding(vertical = 9.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White,
+                    )
+                }
+            }
+            Text(
+                if (tab == 0) "The DJ picks for you and only speaks to announce a change of category. Ask for something while it plays to push it that way."
+                else "Pick a genre, decade or mood and stay with it. A radio host talks about what just played and what's coming up.",
+                style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 4.dp),
+            )
 
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
-                placeholder = { Text("A genre, decade, mood, artist or song", color = Color.White.copy(alpha = 0.5f)) },
+                placeholder = { Text(if (tab == 0) "Push it toward a genre, mood, artist or song" else "A genre, decade or mood for the radio", color = Color.White.copy(alpha = 0.5f)) },
                 trailingIcon = {
                     Row {
                         IconButton(onClick = talk) { Icon(Icons.Filled.Mic, "Talk to the DJ", tint = Color.White.copy(alpha = 0.85f)) }
@@ -164,12 +184,12 @@ fun DjSheet(player: MusicPlayer, onDismiss: () -> Unit) {
             if (ui.active) OnAirCard(
                 why = ui.nowPick?.why, thumb = ui.thumb, voiceOn = ui.voiceOn,
                 onThumb = { dj.thumb(it) }, onSkip = { dj.skipCategory(player) },
-                onVoice = { dj.setVoice(it) }, onStop = { dj.stop(); onDismiss() },
+                onVoice = { dj.setVoice(it) }, onStop = { dj.stop(); onDismiss() }, radio = ui.mode == "radio",
             )
 
-            SectionLabel("START HERE")
+            SectionLabel(if (tab == 0) (if (ui.active && ui.mode == "dj") "PUSH IT TOWARD" else "START HERE") else "RADIO")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QUICK.forEach { q ->
+                QUICK.filter { tab == 0 || it.label != "Pick for me" }.forEach { q ->
                     QuickTile(q, Modifier.weight(1f)) {
                         go(
                             when (q.label) {
@@ -183,19 +203,19 @@ fun DjSheet(player: MusicPlayer, onDismiss: () -> Unit) {
                 }
             }
 
-            SectionLabel("MOODS")
+            SectionLabel(if (tab == 0) "LEAN INTO A MOOD" else "MOOD RADIO")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 dj.engine.moodNames.forEach { m -> MoodTile(m) { go(DjRequest.Mood(m)) } }
             }
 
-            SectionLabel("DECADES")
+            SectionLabel(if (tab == 0) "LEAN INTO A DECADE" else "DECADE RADIO")
             Pills(ERAS.map { it.first }) { label ->
                 val from = ERAS.first { it.first == label }.second
                 go(DjRequest.Era(from, from + 9, "the $label"))
             }
 
             if (genres.isNotEmpty()) {
-                SectionLabel("GENRES")
+                SectionLabel(if (tab == 0) "LEAN INTO A GENRE" else "GENRE RADIO")
                 Pills(genres) { go(DjRequest.Genre(it)) }
             }
         }
@@ -204,7 +224,7 @@ fun DjSheet(player: MusicPlayer, onDismiss: () -> Unit) {
 
 /** The top of the sheet: the spinning-record cover on the cover's own gradient, with an ON AIR light when the DJ is running. */
 @Composable
-private fun DjHero(active: Boolean, request: String) {
+private fun DjHero(active: Boolean, request: String, radio: Boolean) {
     val pulse = rememberInfiniteTransition(label = "onair")
     val dot by pulse.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "dot")
     Box(
@@ -221,14 +241,14 @@ private fun DjHero(active: Boolean, request: String) {
                         Spacer(Modifier.width(6.dp))
                     }
                     Text(
-                        if (active) "ON AIR" else "YOUR PERSONAL DJ",
+                        if (active) "ON AIR" else if (radio) "YOUR RADIO" else "YOUR PERSONAL DJ",
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp,
                         color = Color.White.copy(alpha = 0.85f),
                     )
                 }
-                Text("DJ", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = Color.White)
+                Text(if (radio) "Radio" else "DJ", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black, color = Color.White)
                 Text(
-                    if (active) request else "Tell me what you're in the mood for",
+                    if (active) request else if (radio) "Pick a station" else "Starts as a mix picked for you",
                     style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -240,7 +260,7 @@ private fun DjHero(active: Boolean, request: String) {
 @Composable
 private fun OnAirCard(
     why: String?, thumb: Int, voiceOn: Boolean,
-    onThumb: (Boolean) -> Unit, onSkip: () -> Unit, onVoice: (Boolean) -> Unit, onStop: () -> Unit,
+    onThumb: (Boolean) -> Unit, onSkip: () -> Unit, onVoice: (Boolean) -> Unit, onStop: () -> Unit, radio: Boolean = false,
 ) {
     val shape = RoundedCornerShape(24.dp)
     Column(
@@ -270,11 +290,11 @@ private fun OnAirCard(
             ) {
                 Icon(Icons.Filled.SkipNext, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Skip category", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Text(if (radio) "Skip song" else "Skip category", style = MaterialTheme.typography.labelLarge, color = Color.White)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("DJ voice", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f))
+            Text(if (radio) "Radio host voice" else "DJ voice", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f))
             Switch(
                 checked = voiceOn, onCheckedChange = onVoice,
                 colors = SwitchDefaults.colors(checkedTrackColor = DjMagenta, checkedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(alpha = 0.15f), uncheckedBorderColor = GlassLine),
@@ -286,7 +306,7 @@ private fun OnAirCard(
         ) {
             Icon(Icons.Filled.Stop, null, tint = Color.White, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Stop DJ", fontWeight = FontWeight.Bold, color = Color.White)
+            Text(if (radio) "Stop radio" else "Stop DJ", fontWeight = FontWeight.Bold, color = Color.White)
         }
     }
 }
@@ -362,7 +382,7 @@ fun DjStrip(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = Modifi
         Icon(Icons.Filled.Headset, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(
-            if (ui.planning) "DJ is picking…" else ui.nowPick?.why?.replaceFirstChar { it.uppercase() } ?: "DJ is on",
+            if (ui.planning) (if (ui.mode == "radio") "Radio is tuning…" else "DJ is picking…") else ui.nowPick?.why?.replaceFirstChar { it.uppercase() } ?: (if (ui.mode == "radio") "Radio is on" else "DJ is on"),
             Modifier.weight(1f).clickable { onOpen() },
             color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
