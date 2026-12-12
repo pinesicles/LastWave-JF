@@ -85,6 +85,7 @@ class JellyConnect @Inject constructor(
     private val player: MusicPlayer,
     private val scope: CoroutineScope,
 ) : RemoteHook.Handler {
+    val appContext: Context get() = context
     private val main = Handler(Looper.getMainLooper())
     private val _sessions = MutableStateFlow<List<RemoteSession>>(emptyList())
     val sessions: StateFlow<List<RemoteSession>> = _sessions.asStateFlow()
@@ -441,6 +442,9 @@ class JellyConnect @Inject constructor(
         val body = JSONObject().put("ItemId", itemId).put("MediaSourceId", itemId).put("PositionTicks", pos * 10_000L)
             .put("IsPaused", paused).put("CanSeek", true).put("PlayMethod", "DirectPlay").put("PlaySessionId", playSessionId)
             .put("QueueableMediaTypes", JSONArray().put("Audio"))
+        // So other devices (the desktop app, another phone) can show the whole queue and carry on from it.
+        val q = player.state.value.queue.mapNotNull { it.jellyfinItemIdOrNull() }.take(300)
+        if (q.isNotEmpty()) body.put("NowPlayingQueue", JSONArray().also { arr -> q.forEach { arr.put(JSONObject().put("Id", it).put("PlaylistItemId", it)) } })
         jelly.api().rawPost(s, path, json = body.toString())
     }
 

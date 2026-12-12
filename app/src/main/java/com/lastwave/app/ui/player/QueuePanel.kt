@@ -446,6 +446,7 @@ internal fun QueuePanel(
 
     Box(modifier = modifier) {
         Column(Modifier.fillMaxSize()) {
+        com.lastwave.app.ui.connect.ConnectDeviceBar(player, Modifier.padding(top = 4.dp))
         Row(
             Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

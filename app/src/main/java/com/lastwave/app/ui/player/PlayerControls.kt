@@ -691,22 +691,6 @@ internal fun PlayerUtilityControls(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 haptic = HapticFeedbackType.ContextClick,
             )
-            // JellyWave: Jelly Connect (play on / control another device).
-            val remoteOn by com.lastwave.app.data.connect.RemoteHook.active.collectAsStateWithLifecycle()
-            PlayerModeButton(
-                active = remoteOn,
-                description = "Jelly Connect",
-                icon = Icons.Rounded.Devices,
-                onClick = { com.lastwave.app.ui.connect.ConnectUi.open() },
-                background = segmentColor,
-                foreground = pillForeground,
-                shape = RoundedCornerShape(8.dp),
-                iconSize = iconSize,
-                useGlass = glass,
-                isTranslucent = translucent,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                haptic = HapticFeedbackType.ContextClick,
-            )
             PlayerModeButton(
                 active = state.repeatMode != Player.REPEAT_MODE_OFF,
                 description = when (state.repeatMode) {

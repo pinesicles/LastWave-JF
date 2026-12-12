@@ -1,6 +1,8 @@
 package com.lastwave.app.ui.connect
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Pause
@@ -36,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -229,6 +233,55 @@ fun BackToPhoneButton(vm: ConnectViewModel = hiltViewModel()) {
     ) {
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.PhoneAndroid, "Back to phone queue", modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/**
+ * The bar above Up Next: which device the music is on (this phone, or another JellyWave / Jellyfin / desktop client), with a
+ * cast button. Tapping the bar opens the device list to swap where it plays.
+ */
+@Composable
+fun ConnectDeviceBar(player: com.lastwave.app.playback.MusicPlayer, modifier: Modifier = Modifier, vm: ConnectViewModel = hiltViewModel()) {
+    val target by vm.connect.targetSession.collectAsStateWithLifecycle()
+    val here = target == null
+    val name = target?.name ?: "This phone"
+    val tint = if (here) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary
+    val castAvailable = androidx.compose.runtime.remember(player) { player.initializeCast() }
+    var routeButton by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.mediarouter.app.MediaRouteButton?>(null) }
+    Row(
+        modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(14.dp))
+            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = ConnectUi::open).padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            when {
+                here -> Icons.Filled.PhoneAndroid
+                target?.video == true || target?.client?.contains("TV", true) == true -> Icons.Filled.Tv
+                else -> Icons.Filled.Devices
+            },
+            null, Modifier.size(22.dp), tint = tint,
+        )
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(if (here) "Playing on" else "Playing on · tap to switch", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.6f))
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = tint)
+        }
+        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable {
+            if (castAvailable) routeButton?.performClick()
+            else android.widget.Toast.makeText(vm.connect.appContext, "Cast isn't available on this device", android.widget.Toast.LENGTH_SHORT).show()
+        }, contentAlignment = Alignment.Center) {
+            if (castAvailable) androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.size(24.dp),
+                factory = { c ->
+                    androidx.mediarouter.app.MediaRouteButton(c).apply {
+                        background = null
+                        contentDescription = "Cast"
+                        com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(c, this)
+                        routeButton = this
+                    }
+                },
+            ) else Icon(androidx.compose.material.icons.Icons.Rounded.Cast, "Cast", Modifier.size(22.dp), tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f))
         }
     }
 }
