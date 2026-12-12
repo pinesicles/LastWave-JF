@@ -2435,7 +2435,7 @@ internal fun FullPlayer(
                                         seekbarStyle = seekbarStyle,
                                         wavyEnabled = wavySeekbarEnabled,
                                         onSeek = player::seekTo,
-                                        isTranslucent = isControlsTranslucent || showFullBleed,
+                                        isTranslucent = isControlsTranslucent || (showFullBleed && currentTab == FullPlayerTab.NOW_PLAYING),
                                         fallbackDurationMs = track.durationMs ?: state.durationMs,
                                         primaryColor = ambientColor,
                                         secondaryColor = ambientColor,
@@ -2450,7 +2450,7 @@ internal fun FullPlayer(
                                     AppleMusicQualityBadge(
                                         state = state,
                                         signalPath = signalPath,
-                                        isTranslucent = isControlsTranslucent || showFullBleed,
+                                        isTranslucent = isControlsTranslucent || (showFullBleed && currentTab == FullPlayerTab.NOW_PLAYING),
                                         autoMixUi = autoMixUi,
                                         progressState = progressState,
                                         onClick = openBadge,
