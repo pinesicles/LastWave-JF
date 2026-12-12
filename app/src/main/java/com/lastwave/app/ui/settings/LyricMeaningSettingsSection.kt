@@ -41,6 +41,7 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
     val error by m.error.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf(m.modelUrl) }
+    var token by remember { mutableStateOf(m.hfToken) }
     val primary = MaterialTheme.colorScheme.primaryContainer
     val onPrimary = MaterialTheme.colorScheme.onPrimaryContainer
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -79,6 +80,11 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
         if (!installed) OutlinedTextField(
             value = url, onValueChange = { url = it; m.modelUrl = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Model link") }, supportingText = { Text("Qwen2.5 0.5B, 8-bit. Change it only if the link stops working.") }, maxLines = 2,
+        )
+        if (!installed) OutlinedTextField(
+            value = token, onValueChange = { token = it; m.hfToken = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Hugging Face token (optional)") },
+            supportingText = { Text("Only for models behind a licence, like Gemma. Gemma 3 1B understands Russian and other languages far better than the default.") }, maxLines = 1,
         )
     }
 }

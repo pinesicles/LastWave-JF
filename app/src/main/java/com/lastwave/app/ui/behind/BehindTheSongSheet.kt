@@ -203,72 +203,44 @@ internal fun LyricInsightCard(
     behind: Behind?,
     wrap: @Composable (@Composable () -> Unit) -> Unit = { Card(it) },
 ) {
-    var text by remember(track.title, track.artist) { mutableStateOf<String?>(null) }
-    var loaded by remember(track.title, track.artist) { mutableStateOf(false) }
-    var answer by remember(track.title, track.artist) { mutableStateOf(meaning.saved(track)) }
-    var busy by remember(track.title, track.artist) { mutableStateOf(false) }
     val enabled by meaning.enabled.collectAsStateWithLifecycle()
     val installed by meaning.installed.collectAsStateWithLifecycle()
+    if (!enabled || !installed) return
+    var answer by remember(track.title, track.artist) { mutableStateOf(meaning.saved(track)) }
+    var busy by remember(track.title, track.artist) { mutableStateOf(false) }
+    var note by remember(track.title, track.artist) { mutableStateOf<String?>(null) }
     val error by meaning.error.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(track.title, track.artist) {
-        text = kotlinx.coroutines.withTimeoutOrNull(10_000) { meaning.lyricsOf(track) }
-        loaded = true
-    }
-    val hooks = remember(text) { text?.let { com.lastwave.app.data.behind.LyricHooks.analyse(it) } }
-    if (!loaded) {
-        wrap { Text("Looking for the lyrics\u2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        return
-    }
-    if (text == null) {
-        wrap { Text("No lyrics found for this song, so there\u2019s nothing to analyse.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        return
+    fun run() {
+        busy = true; note = null
+        scope.launch {
+            val text = kotlinx.coroutines.withTimeoutOrNull(10_000) { meaning.lyricsOf(track) }
+            if (text == null) note = "No lyrics found for this song."
+            else {
+                val others = behind?.let { b -> listOfNotNull(b.story?.text) + b.annotations.take(3).map { it.text } }?.joinToString(" ")
+                meaning.explain(track, text, others)?.let { answer = it }
+            }
+            busy = false
+        }
     }
     wrap {
-        Text("In the lyrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        hooks?.hooks?.takeIf { it.isNotEmpty() }?.let { h ->
-            Spacer(Modifier.height(8.dp))
-            Text("Keeps coming back to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            h.forEach { Text("“$it”", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium) }
-        }
-        hooks?.words?.takeIf { it.isNotEmpty() }?.let { w ->
-            Spacer(Modifier.height(8.dp))
-            Text("Recurring words", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(w.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
-        }
-        if (hooks == null) Text("Not enough repeated lines to pick out.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!enabled) {
-            Spacer(Modifier.height(10.dp))
-            Text("For a written explanation, turn on \u201cExplain lyrics on this phone\u201d in Settings \u2192 Lyrics.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (!installed) {
-            Spacer(Modifier.height(10.dp))
-            Text("The explanation model isn\u2019t downloaded yet. Finish it in Settings \u2192 Lyrics.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (enabled && installed) {
-            Spacer(Modifier.height(12.dp))
-            Text("What it means", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val a = answer
-            when {
-                a != null -> {
-                    Text(a, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Written on this phone from the lyrics. It can be wrong.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                busy -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Reading the lyrics. This can take up to a minute.", style = MaterialTheme.typography.bodySmall)
-                }
-                else -> androidx.compose.material3.TextButton(onClick = {
-                    busy = true
-                    scope.launch {
-                        val others = behind?.let { b -> listOfNotNull(b.story?.text) + b.annotations.take(3).map { it.text } }?.joinToString(" ")
-                        answer = meaning.explain(track, text.orEmpty(), others)
-                        busy = false
-                    }
-                }) { Text("Explain this song") }
+        Text("What the lyrics mean", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        val a = answer
+        when {
+            busy -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Reading the lyrics. This can take up to a minute.", style = MaterialTheme.typography.bodySmall)
             }
-            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            a != null -> {
+                Text(a, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                Text("Written on this phone by a small model. It can be wrong, especially for songs that aren\u2019t in English.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.TextButton(onClick = { run() }) { Text("Try again") }
+            }
+            else -> androidx.compose.material3.TextButton(onClick = { run() }) { Text("Explain this song") }
         }
+        (note ?: error)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

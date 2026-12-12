@@ -49,6 +49,11 @@ class LyricMeaning @Inject constructor(
         get() = prefs.getString("url", DEFAULT_URL) ?: DEFAULT_URL
         set(v) { prefs.edit().putString("url", v.trim().ifBlank { DEFAULT_URL }).apply() }
 
+    /** Only needed for models behind a licence (Gemma): a Hugging Face "read" token. */
+    var hfToken: String
+        get() = prefs.getString("hf", "") ?: ""
+        set(v) { prefs.edit().putString("hf", v.trim()).apply() }
+
     val ready: Boolean get() = _enabled.value && _installed.value
 
     private val lock = Mutex()
@@ -67,7 +72,7 @@ class LyricMeaning @Inject constructor(
         _progress.value = 0f
         val part = File(dir, "model.part")
         try {
-            http.newCall(Request.Builder().url(modelUrl).build()).execute().use { r ->
+            http.newCall(Request.Builder().url(modelUrl).apply { hfToken.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }.build()).execute().use { r ->
                 if (!r.isSuccessful) error("The download link answered ${r.code}")
                 val body = r.body ?: error("Empty answer")
                 val total = body.contentLength().takeIf { it > 0 } ?: 0L
@@ -133,12 +138,15 @@ class LyricMeaning @Inject constructor(
                 )
             }.onFailure { _error.value = "The model couldn't start: ${it.message}" }.getOrNull()?.also { engine = it } ?: return@withLock null
             val ctx = extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n" + it.take(500) } ?: ""
-            val prompt = "<|im_start|>system\nYou explain what songs mean in plain, short English.<|im_end|>\n" +
-                "<|im_start|>user\nSong: \"${t.title}\" by ${t.artist}\nLyrics:\n${text.take(1500)}\n$ctx\n\n" +
-                "In 3 or 4 sentences, say what this song is about and the feeling behind it. Only use what the lyrics show.<|im_end|>\n<|im_start|>assistant\n"
+            val ask = "Song: \"${t.title}\" by ${t.artist}\nLyrics:\n${text.take(1500)}\n$ctx\n\n" +
+                "Write 2 or 3 plain sentences on what this song is about and its mood. Use only what the lyrics say. " +
+                "Don't make up facts, names or events. If you can't tell, say the meaning is unclear."
+            val gemma = modelUrl.contains("gemma", ignoreCase = true)
+            val prompt = if (gemma) "<start_of_turn>user\n$ask<end_of_turn>\n<start_of_turn>model\n"
+            else "<|im_start|>system\nYou explain what songs mean in plain, short English. You never invent facts.<|im_end|>\n<|im_start|>user\n$ask<|im_end|>\n<|im_start|>assistant\n"
             val out = runCatching { llm.generateResponse(prompt) }
-                .onFailure { _error.value = "The model failed: ${it.message}" }.getOrNull()?.trim()
-                ?.replace("<|im_end|>", "")?.trim()
+                .onFailure { _error.value = "The model failed: ${it.message}" }.getOrNull()
+                ?.replace("<|im_end|>", "")?.replace("<end_of_turn>", "")?.replace("\\n", "\n")?.trim()
             out?.takeIf { it.isNotBlank() }?.also { runCatching { answerFile(t).writeText(it) } }
         }
     }
