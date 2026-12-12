@@ -123,6 +123,18 @@ class LibrarySnapshot @Inject constructor(
 
     fun playlistSongs(id: String): List<JfItem> = data()?.let { d -> d.playlistSongs[id].orEmpty().mapNotNull { d.songById[it] } }.orEmpty()
 
+    /** Adds songs to a playlist in the saved copy, so an offline add shows up straight away. */
+    fun addToPlaylistLocal(playlistId: String, ids: List<String>) {
+        runCatching {
+            val file = File(dir, "playlist-songs.json")
+            val o = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+            val have = o.optJSONArray(playlistId)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            o.put(playlistId, JSONArray(have + ids.filter { it !in have }))
+            file.writeText(o.toString())
+            data = null
+        }
+    }
+
     fun artistAlbums(artist: JfItem): List<JfItem> {
         val n = ImportMatcher.norm(artist.name.orEmpty())
         return data()?.albums.orEmpty().filter { ImportMatcher.norm(it.albumArtist.orEmpty()) == n }.sortedByDescending { it.year ?: 0 }

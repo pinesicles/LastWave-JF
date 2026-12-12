@@ -599,10 +599,14 @@ class LibraryViewModel @Inject constructor(
         val ids = tracks.mapNotNull { it.jellyfinItemIdOrNull() }
         if (ids.isEmpty()) return
         launchEdit("Couldn't add to playlist") {
-            repository.addToPlaylist(playlist.id, ids)
-            runCatching { downloads.sync(playlist.id) }
-            playlistsPaged.reset()
-            _events.tryEmit("Added ${ids.size} to “${playlist.name.orEmpty()}”")
+            if (repository.addToPlaylist(playlist.id, ids)) {
+                runCatching { downloads.sync(playlist.id) }
+                playlistsPaged.reset()
+                _events.tryEmit("Added ${ids.size} to “${playlist.name.orEmpty()}”")
+            } else {
+                playlistsPaged.reset()
+                _events.tryEmit("No connection: saved ${ids.size} for “${playlist.name.orEmpty()}”, it will be added when the server is back")
+            }
         }
     }
 

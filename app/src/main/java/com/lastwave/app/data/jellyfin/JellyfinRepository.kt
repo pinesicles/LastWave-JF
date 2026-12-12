@@ -1,5 +1,6 @@
 package com.lastwave.app.data.jellyfin
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import com.lastwave.app.playback.PlayableTrack
 import javax.inject.Inject
@@ -29,7 +30,16 @@ class JellyfinRepository @Inject constructor(
     private val playTime: JellyPlayTimeQuality,
     private val covers: JellyCovers,
     private val account: com.lastwave.app.data.account.AccountSync,
+    private val outbox: PlaylistOutbox,
+    private val snapshot: LibrarySnapshot,
+    private val connectivity: JellyConnectivity,
 ) {
+    init {
+        // Whenever the server can be reached again, send the songs that were added to playlists while it couldn't.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            connectivity.online.collect { if (it) runCatching { flushPlaylistOutbox() } }
+        }
+    }
     val session = store.session
     val streamKbps = store.streamKbps
 
@@ -130,8 +140,33 @@ class JellyfinRepository @Inject constructor(
         return id
     }
 
-    suspend fun addToPlaylist(playlistId: String, trackIds: List<String>) =
-        api.addToPlaylist(requireSession(), playlistId, trackIds)
+    /**
+     * Adds songs to a playlist. Returns true when the server has them; false when it couldn't be reached, in which case
+     * they are saved on the phone, show up in the cached playlist at once, and are sent when the server is back.
+     */
+    suspend fun addToPlaylist(playlistId: String, trackIds: List<String>): Boolean {
+        val session = requireSession()
+        if (connectivity.online.value) {
+            try {
+                api.addToPlaylist(session, playlistId, trackIds)
+                return true
+            } catch (e: JellyfinException) {
+                if (e.cause !is java.io.IOException) throw e
+            }
+        }
+        outbox.enqueue(playlistId, trackIds)
+        snapshot.addToPlaylistLocal(playlistId, trackIds)
+        return false
+    }
+
+    /** Sends any songs that were added to playlists offline. Returns how many arrived. */
+    suspend fun flushPlaylistOutbox(): Int {
+        val session = store.current() ?: return 0
+        if (!connectivity.online.value || outbox.count() == 0) return 0
+        return outbox.flush { playlistId, ids -> api.addToPlaylist(session, playlistId, ids) }
+    }
+
+    fun pendingPlaylistAdds(): Int = outbox.count()
 
     /** MusicBrainz ids Jellyfin holds for an item (MusicBrainzAlbum, MusicBrainzReleaseGroup, ...). */
     suspend fun providerIds(itemId: String): Map<String, String> = api.item(requireSession(), itemId).providerIds
