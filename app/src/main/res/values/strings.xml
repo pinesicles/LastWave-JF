@@ -92,7 +92,7 @@
     <string name="settings_downloads_empty">No offline songs downloaded</string>
 
     <string name="settings_connectors">Connectors</string>
-    <string name="settings_connectors_sub">YouTube Music, Spotify &amp; Scrobblers</string>
+    <string name="settings_connectors_sub">Jellyfin, YouTube Music, Spotify, Scrobblers &amp; Genius</string>
     <string name="settings_modules_title">Provider Modules</string>
     <string name="settings_modules_sub">Extra sources queried alongside the addon</string>
     <string name="settings_modules_query_title">Query modules during playback</string>
@@ -144,7 +144,7 @@
     <string name="settings_section_navigation_menus">Navigation &amp; menus</string>
     <string name="settings_discord_sub">Control how your listening appears on Discord</string>
     <string name="settings_integrations">Integrations</string>
-    <string name="settings_integrations_sub">Discord Rich Presence &amp; Wear OS</string>
+    <string name="settings_integrations_sub">Discord, Wear OS &amp; Android Auto</string>
     <string name="settings_music_video">Music Video</string>
     <string name="settings_music_video_on">Watch synced music videos in Now Playing menu</string>
     <string name="settings_music_video_off">Disabled (enable to watch synced video in player menu)</string>
@@ -1179,9 +1179,9 @@
     <string name="toast_import_fail">Import failed: %1$s</string>
     <string name="toast_excl_cleared">Exclusion history cleared</string>
     <string name="set_cat_audio">Audio &amp; Playback</string>
-    <string name="set_cat_audio_sub">Streaming quality, Audio engine, Output &amp; Loudness</string>
+    <string name="set_cat_audio_sub">Streaming quality, Audio engine, DJ voice, Smart suggestions</string>
     <string name="set_cat_appear">Appearance &amp; Visuals</string>
-    <string name="set_cat_appear_sub">Themes, Colors, Artwork, Lyrics</string>
+    <string name="set_cat_appear_sub">Themes, Colors, Artwork, Lyrics, Player look</string>
     <string name="set_cat_yt">YouTube &amp; Sync</string>
     <string name="set_cat_yt_sub">Account connection, 24/7 Library sync, Channels, History</string>
     <string name="set_cat_spotify">Spotify</string>
@@ -1208,7 +1208,7 @@
     <string name="set_cat_lib">Library &amp; Content</string>
     <string name="set_cat_lib_sub">Home layout, Playlist imports, Downloads, Exclusions</string>
     <string name="set_cat_data">Data &amp; Storage</string>
-    <string name="set_cat_data_sub">Backup &amp; Restore, Cache clearing, CSV history, Reset data</string>
+    <string name="set_cat_data_sub">Backup &amp; Restore, Cache, Data usage, Reset data</string>
     <string name="set_cat_about">About &amp; System</string>
     <string name="set_cat_about_sub">App language, Updates, Community, Diagnostics, Source code</string>
     <string name="set_dlq_suffix">Lossless &amp; YouTube</string>

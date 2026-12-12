@@ -811,15 +811,6 @@ fun SettingsScreen(
                 }
                 when (tab) {
                     null, SettingsTab.ROOT -> {
-                        item { JellyfinSettingsSection() }
-                        item { TasteSettingsSection() }
-                        item { DjVoiceEntry() }
-                        item { PlayerLookEntry() }
-                        item { DroppedNeedleSettingsSection() }
-                        item { DataUsageSettingsSection() }
-                        item { GeniusSettingsSection() }
-                        item { com.lastwave.app.ui.sync.SyncCenterSettingsEntry() }
-                        item { CarLyricsSettingsSection() }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(textContext.getString(R.string.set_collaboration_and_social))
@@ -959,6 +950,10 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.CONNECTORS -> {
+                        item { JellyfinSettingsSection() }
+                        item { DroppedNeedleSettingsSection() }
+                        item { GeniusSettingsSection() }
+                        item { com.lastwave.app.ui.sync.SyncCenterSettingsEntry() }
                         items(connectorSettingsTabs) { connector ->
                             SettingsConnectorBlock(
                                 title = if (connector == SettingsTab.YOUTUBE) {
@@ -983,6 +978,7 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.INTEGRATIONS -> {
+                        item { CarLyricsSettingsSection() }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.set_discord_title))
@@ -1027,6 +1023,8 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.AUDIO -> {
+                        item { DjVoiceEntry() }
+                        item { TasteSettingsSection() }
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_audio))
@@ -1502,6 +1500,7 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.APPEARANCE -> {
+                        item { PlayerLookEntry() }
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_appearance))
@@ -2640,6 +2639,7 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.DATA_BACKUP -> {
+                        item { DataUsageSettingsSection() }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.settings_section_storage))
