@@ -56,8 +56,13 @@ class GenreResolver @Inject constructor(
 
         var result = ""
 
-        // Step 1: iTunes primaryGenreName (always the primary source)
-        val song = runCatching {
+        // Step 0: tags people gave this exact recording on MusicBrainz, before anything that is about the artist or album.
+        val recordingTags = runCatching { listenBrainzClient.recordingTags(artist, name) }
+            .onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
+        if (recordingTags.isNotEmpty()) result = recordingTags.take(2).joinToString(", ")
+
+        // Step 1: iTunes primaryGenreName (unless a song-level tag was found)
+        val song = if (result.isNotEmpty()) null else runCatching {
             // Only a result that names this song and artist; an unrelated top hit must not supply the genre.
             iTunesSearchClient.searchBestMatch(name, artist)
         }.onFailure { if (it is CancellationException) throw it }.getOrNull()

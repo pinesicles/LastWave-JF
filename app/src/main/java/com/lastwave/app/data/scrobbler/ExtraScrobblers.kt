@@ -575,6 +575,32 @@ class ListenBrainzClient @Inject constructor(
         emptyList()
     }
 
+    private val recordingTagsCache = ConcurrentHashMap<String, List<String>>()
+
+    /**
+     * Tags MusicBrainz users gave this specific recording (the song, not the artist). Empty when the song isn't
+     * in MusicBrainz or nobody tagged it. Picard-tagged files usually match.
+     */
+    suspend fun recordingTags(artist: String, track: String): List<String> = serviceResult({ emptyList() }) {
+        val a = artist.trim()
+        val t = track.trim()
+        if (a.isBlank() || t.isBlank()) return@serviceResult emptyList()
+        val key = (a + "|" + t).lowercase(Locale.ROOT)
+        recordingTagsCache[key]?.let { return@serviceResult it }
+        val q = URLEncoder.encode("recording:\"${t.replace("\"", " ")}\" AND artist:\"${a.replace("\"", " ")}\"", StandardCharsets.UTF_8.name())
+        val resp = musicBrainzRequest("https://musicbrainz.org/ws/2/recording/?query=$q&limit=5&fmt=json")
+        val recs = (resp?.body?.get("recordings") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        // Same title and a high score only; a loose hit would give another song's tags.
+        val tags = recs.filter { r ->
+            (r["title"] as? JsonPrimitive)?.contentOrNull?.trim().equals(t, ignoreCase = true) &&
+                ((r["score"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0) >= 90
+        }.firstNotNullOfOrNull { r ->
+            (extractTagsFromElement(r["genres"]) + extractTagsFromElement(r["tags"])).distinct().takeIf { it.isNotEmpty() }
+        }.orEmpty()
+        if (resp != null) recordingTagsCache[key] = tags
+        tags
+    }
+
     /** Batch-resolves tags for many artists at once using ListenBrainz MBID metadata + MusicBrainz search. */
     suspend fun artistTagsBatch(
         artists: List<Pair<String, String?>>,
