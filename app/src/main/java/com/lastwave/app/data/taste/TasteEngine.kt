@@ -16,6 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -99,11 +100,37 @@ class TasteEngine @Inject constructor(
     private val rawGenre = ConcurrentHashMap<String, String>()
     @Volatile private var loaded = false
 
-    init { scope.launch { load() } }
+    // Plays and thumbs other devices published to the server. Learning uses these together with this device's own.
+    private val remoteEvents = ArrayList<Ev>()
+    private val remoteFb = ArrayList<Fb>()
+    private val syncMutex = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var lastSync = 0L
+    @Volatile private var lastPushed = ""
+
+    init {
+        scope.launch {
+            load()
+            runCatching { importRemote(readRemoteCache()) }
+            kotlinx.coroutines.delay(20_000)
+            syncNow()
+        }
+    }
+
+    private fun allEvents(): ArrayList<Ev> {
+        val own = synchronized(events) { ArrayList(events) }
+        val other = synchronized(remoteEvents) { ArrayList(remoteEvents) }
+        return if (other.isEmpty()) own else ArrayList((own + other).sortedBy { it.ts }.takeLast(MAX_EVENTS))
+    }
+
+    private fun allFeedback(): ArrayList<Fb> {
+        val own = synchronized(feedbackLog) { ArrayList(feedbackLog) }
+        val other = synchronized(remoteFb) { ArrayList(remoteFb) }
+        return if (other.isEmpty()) own else ArrayList((own + other).sortedBy { it.ts })
+    }
 
     /** Enough history to say something useful. */
-    val ready: Boolean get() = loaded && synchronized(events) { events.size >= MIN_EVENTS }
-    fun eventCount(): Int = synchronized(events) { events.size }
+    val ready: Boolean get() = loaded && eventCount() >= MIN_EVENTS
+    fun eventCount(): Int = synchronized(events) { events.size } + synchronized(remoteEvents) { remoteEvents.size }
 
     private fun load() {
         runCatching {
@@ -174,6 +201,7 @@ class TasteEngine @Inject constructor(
                 })
             }
             runCatching { JwMood.maybePrompt(context) }
+            if (System.currentTimeMillis() - lastSync > 5 * 60_000L) syncNow()
         }
     }
 
@@ -181,9 +209,12 @@ class TasteEngine @Inject constructor(
     fun reset() {
         synchronized(events) { events.clear() }
         synchronized(feedbackLog) { feedbackLog.clear() }
-        tastePrefs.edit().remove("forgotten").apply()
+        synchronized(remoteEvents) { remoteEvents.clear() }
+        synchronized(remoteFb) { remoteFb.clear() }
         genresByKey.clear()
-        context.getSharedPreferences("jw_taste", Context.MODE_PRIVATE).edit().putLong("learnFrom", System.currentTimeMillis()).apply()
+        val now = System.currentTimeMillis()
+        tastePrefs.edit().remove("forgotten").putLong("forgottenAt", now).putLong("learnFrom", now).apply()
+        scope.launch { syncNow() }
     }
 
     // ---- stats -------------------------------------------------------------------------------------------
@@ -238,6 +269,7 @@ class TasteEngine @Inject constructor(
                     put("ts", now); put("kind", kind); put("entities", entities.joinToString("|"))
                 })
             }
+            syncNow()
         }
     }
 
@@ -246,10 +278,145 @@ class TasteEngine @Inject constructor(
 
     /** Stop letting this artist / genre influence suggestions (until restored). The play log itself is untouched. */
     fun forget(entity: String) {
-        tastePrefs.edit().putStringSet("forgotten", (tastePrefs.getStringSet("forgotten", emptySet()).orEmpty() + entity)).apply()
+        tastePrefs.edit().putStringSet("forgotten", (tastePrefs.getStringSet("forgotten", emptySet()).orEmpty() + entity))
+            .putLong("forgottenAt", System.currentTimeMillis()).apply()
+        scope.launch { syncNow() }
     }
 
-    fun restoreForgotten() { tastePrefs.edit().remove("forgotten").apply() }
+    fun restoreForgotten() {
+        tastePrefs.edit().remove("forgotten").putLong("forgottenAt", System.currentTimeMillis()).apply()
+        scope.launch { syncNow() }
+    }
+
+    // ---- sync with your other devices ----------------------------------------------------------------------
+    // Each device publishes its own play log to the server (custom prefs `jw.taste.<deviceId>.n` / `.0..n-1`, gzip +
+    // base64 in 4000-character pieces) and learns from the union of every device's log, so the scores agree
+    // everywhere. Forgetting and resetting are synced too (newest change wins). Same format as LastWave desktop.
+
+    private fun gzip(text: String): String {
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(bos).use { it.write(text.toByteArray()) }
+        return android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
+    private fun gunzip(text: String): String =
+        java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(android.util.Base64.decode(text, android.util.Base64.DEFAULT))).use { it.readBytes().toString(Charsets.UTF_8) }
+
+    private fun exportOwn(): org.json.JSONObject {
+        val from = tastePrefs.getLong("learnFrom", 0L)
+        val e = org.json.JSONArray()
+        var at = maxOf(from, tastePrefs.getLong("forgottenAt", 0L))
+        runCatching {
+            db.readableDatabase.rawQuery(
+                "SELECT ts, key, title, artist, album, genres, outcome, listened, duration, returned, activity FROM plays WHERE ts >= ? ORDER BY ts DESC LIMIT 3000",
+                arrayOf(from.toString()),
+            ).use { c ->
+                val rows = ArrayList<org.json.JSONArray>()
+                while (c.moveToNext()) {
+                    rows += org.json.JSONArray().put(c.getLong(0)).put(c.getString(1).orEmpty()).put(c.getString(2).orEmpty()).put(c.getString(3).orEmpty())
+                        .put(c.getString(4).orEmpty()).put(c.getString(5).orEmpty()).put(c.getInt(6)).put(c.getLong(7)).put(c.getLong(8))
+                        .put(if (c.getInt(9) == 1) 1 else 0).put(c.getString(10).orEmpty())
+                }
+                rows.reversed().forEach { e.put(it) }
+            }
+        }
+        if (e.length() > 0) at = maxOf(at, e.getJSONArray(e.length() - 1).getLong(0))
+        val f = org.json.JSONArray()
+        runCatching {
+            db.readableDatabase.rawQuery("SELECT ts, kind, entities FROM feedback WHERE ts >= ? ORDER BY ts", arrayOf(from.toString())).use { c ->
+                while (c.moveToNext()) { f.put(org.json.JSONArray().put(c.getLong(0)).put(c.getString(1).orEmpty()).put(c.getString(2).orEmpty())); at = maxOf(at, c.getLong(0)) }
+            }
+        }
+        return org.json.JSONObject().put("v", 1).put("n", android.os.Build.MODEL ?: "Phone").put("at", at).put("from", from)
+            .put("fg", org.json.JSONArray(tastePrefs.getStringSet("forgotten", emptySet()).orEmpty().toList()))
+            .put("fgAt", tastePrefs.getLong("forgottenAt", 0L)).put("e", e).put("f", f)
+    }
+
+    private fun remoteCacheFile() = java.io.File(context.filesDir, "taste_remote.json")
+
+    private fun readRemoteCache(): List<org.json.JSONObject> = runCatching {
+        val a = org.json.JSONArray(remoteCacheFile().readText())
+        (0 until a.length()).map { a.getJSONObject(it) }
+    }.getOrDefault(emptyList())
+
+    private fun importRemote(blobs: List<org.json.JSONObject>) {
+        val evs = ArrayList<Ev>(); val fbs = ArrayList<Fb>()
+        var from = tastePrefs.getLong("learnFrom", 0L)
+        var fgAt = tastePrefs.getLong("forgottenAt", 0L)
+        var fg: Set<String>? = null
+        for (b in blobs) {
+            from = maxOf(from, b.optLong("from"))
+            b.optJSONArray("e")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val r = a.optJSONArray(i) ?: continue
+                    val listened = r.optLong(7); val dur = r.optLong(8).coerceAtLeast(1L)
+                    evs += Ev(
+                        ts = r.optLong(0), key = r.optString(1), artists = artistsOf(r.optString(3)),
+                        genres = r.optString(5).split('|').filter { it.isNotBlank() }, outcome = r.optInt(6).coerceIn(0, 2),
+                        ratio = (listened.toFloat() / dur).coerceIn(0f, 1f), listenedMs = listened, returned = r.optInt(9) == 1,
+                        activity = r.optString(10).takeIf { it.isNotBlank() && it != "null" },
+                    )
+                }
+            }
+            b.optJSONArray("f")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val r = a.optJSONArray(i) ?: continue
+                    fbs += Fb(r.optLong(0), r.optString(1), r.optString(2).split('|').filter { it.isNotBlank() })
+                }
+            }
+            val bAt = b.optLong("fgAt")
+            if (bAt > fgAt) {
+                fgAt = bAt
+                fg = b.optJSONArray("fg")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+            }
+        }
+        val newForgotten = fg
+        if (newForgotten != null) {
+            tastePrefs.edit().apply { if (newForgotten.isEmpty()) remove("forgotten") else putStringSet("forgotten", newForgotten) }.putLong("forgottenAt", fgAt).apply()
+        }
+        if (from > tastePrefs.getLong("learnFrom", 0L)) {
+            tastePrefs.edit().putLong("learnFrom", from).apply()
+            synchronized(events) { events.removeAll { it.ts < from } }
+            synchronized(feedbackLog) { feedbackLog.removeAll { it.ts < from } }
+        }
+        synchronized(remoteEvents) { remoteEvents.clear(); remoteEvents.addAll(evs.filter { it.ts >= from }) }
+        synchronized(remoteFb) { remoteFb.clear(); remoteFb.addAll(fbs.filter { it.ts >= from }) }
+    }
+
+    /** Reads the other devices' logs, then publishes this one if it changed. Quietly does nothing offline. */
+    suspend fun syncNow() {
+        syncMutex.withLock {
+            runCatching {
+                if (!connectivity.online.value) return@runCatching
+                val s = repo.currentSession() ?: return@runCatching
+                val api = repo.api()
+                val cp = api.customPrefs(s)
+                val mine = "jw.taste.${s.deviceId}."
+                val blobs = ArrayList<org.json.JSONObject>()
+                for ((k, v) in cp) {
+                    if (!k.startsWith("jw.taste.") || !k.endsWith(".n") || k.startsWith(mine)) continue
+                    val dev = k.removePrefix("jw.taste.").removeSuffix(".n")
+                    val n = v.toIntOrNull() ?: continue
+                    val sb = StringBuilder(); var ok = true
+                    for (i in 0 until n) { val piece = cp["jw.taste.$dev.$i"]; if (piece == null) { ok = false; break }; sb.append(piece) }
+                    if (ok) runCatching { blobs += org.json.JSONObject(gunzip(sb.toString())) }
+                }
+                runCatching { remoteCacheFile().writeText(org.json.JSONArray(blobs as Collection<*>).toString()) }
+                importRemote(blobs)
+                val encoded = gzip(exportOwn().toString())
+                if (encoded != lastPushed || !cp.containsKey(mine + "n")) {
+                    val changes = LinkedHashMap<String, String?>()
+                    cp.keys.filter { it.startsWith(mine) }.forEach { changes[it] = null }
+                    val pieces = encoded.chunked(4000)
+                    changes[mine + "n"] = pieces.size.toString()
+                    pieces.forEachIndexed { i, piece -> changes[mine + i] = piece }
+                    api.setCustomPrefs(s, changes)
+                    lastPushed = encoded
+                }
+                lastSync = System.currentTimeMillis()
+            }
+        }
+    }
 
     // Read-only hooks for the detailed "What I've learned" cards (TasteInsights.kt).
     internal fun insightDb() = db.readableDatabase
@@ -260,8 +427,8 @@ class TasteEngine @Inject constructor(
     /** A readable summary of what has been learned and why. Cheap enough to call when the screen opens. */
     suspend fun learned(): Learned {
         genreList()
-        val evs = synchronized(events) { ArrayList(events) }
-        val fbs = synchronized(feedbackLog) { ArrayList(feedbackLog) }
+        val evs = allEvents()
+        val fbs = allFeedback()
         val forgotten = tastePrefs.getStringSet("forgotten", emptySet()).orEmpty()
         val profile = profile()
         val cal = Calendar.getInstance()
@@ -417,7 +584,7 @@ class TasteEngine @Inject constructor(
         val artistScores: Map<String, Double> get() = artist.mapValues { score(it.value) }
 
         init {
-            val evs = synchronized(events) { ArrayList(events) }
+            val evs = allEvents()
             val cal = Calendar.getInstance().apply { timeInMillis = now }
             val nowHour = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60.0
             val nowWeekend = cal.get(Calendar.DAY_OF_WEEK).let { it == Calendar.SATURDAY || it == Calendar.SUNDAY }
@@ -461,7 +628,7 @@ class TasteEngine @Inject constructor(
             }
             // Thumbs and category skips from the DJ. Category skips only count near the hour they happened ("not now"),
             // and pile up when the same category is skipped again within two weeks ("not this one").
-            val fbs = synchronized(feedbackLog) { ArrayList(feedbackLog) }
+            val fbs = allFeedback()
             val catCount = HashMap<String, Int>()
             for (f in fbs) if (f.kind == "cat" && now - f.ts < 14 * 86_400_000L) f.entities.forEach { catCount[it] = (catCount[it] ?: 0) + 1 }
             for (f in fbs) {

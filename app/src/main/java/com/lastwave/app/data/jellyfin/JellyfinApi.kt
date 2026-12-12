@@ -532,6 +532,18 @@ class JellyfinApi @Inject constructor(
         execute(authed(session, url).post(jsonBody(JsonObject(o + ("CustomPrefs" to cp)))).build())
     }
 
+    /** Sets (non-null) or removes (null) several custom prefs at once, leaving every other entry alone. */
+    suspend fun setCustomPrefs(session: JellyfinSession, changes: Map<String, String?>) {
+        val url = dpUrl(session)
+        val o = JellyfinJson.parseToJsonElement(execute(authed(session, url).get().build())).jsonObject
+        val kept = (o["CustomPrefs"] as? JsonObject).orEmpty().filterKeys { !changes.containsKey(it) }
+        val cp = buildJsonObject {
+            kept.forEach { (k, v) -> put(k, v) }
+            changes.forEach { (k, v) -> if (v != null) put(k, v) }
+        }
+        execute(authed(session, url).post(jsonBody(JsonObject(o + ("CustomPrefs" to cp)))).build())
+    }
+
     private fun dpUrl(session: JellyfinSession) = urlBuilder(session.serverUrl, "DisplayPreferences", "jellywave")
         .addQueryParameter("userId", session.userId).addQueryParameter("client", "jellywave").build()
 
