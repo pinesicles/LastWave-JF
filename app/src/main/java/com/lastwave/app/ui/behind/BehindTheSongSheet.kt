@@ -225,6 +225,13 @@ private fun LyricsCard(track: PlayableTrack, meaning: com.lastwave.app.data.behi
             Text(w.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
         }
         if (hooks == null) Text("Not enough repeated lines to pick out.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!enabled) {
+            Spacer(Modifier.height(10.dp))
+            Text("For a written explanation, turn on \u201cExplain lyrics on this phone\u201d in Settings \u2192 Lyrics.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (!installed) {
+            Spacer(Modifier.height(10.dp))
+            Text("The explanation model isn\u2019t downloaded yet. Finish it in Settings \u2192 Lyrics.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (enabled && installed) {
             Spacer(Modifier.height(12.dp))
             Text("What it means", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
