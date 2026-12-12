@@ -284,20 +284,22 @@ class JellyConnect @Inject constructor(
         try { jelly.api().rawPost(s, path, query) } catch (e: CancellationException) { throw e } catch (e: Exception) { toast("That device didn't respond") }
     }
 
-    /** Moves playback to [device]: its queue becomes ours, from the same spot, and this device goes quiet. */
-    fun playOn(device: RemoteSession) {
+    /** Just drives [device] from this phone: nothing is sent, nothing is stopped. */
+    fun controlOnly(device: RemoteSession) {
+        autoTarget = false
+        setTarget(device.id)
+        _targetSession.value = device
+    }
+
+    /** Sends this phone's queue to [device], from the same spot, and this phone goes quiet. */
+    fun sendTo(device: RemoteSession) {
         scope.launch {
             val st = player.state.value
             val queue = st.queue.mapNotNull { it.jellyfinItemIdOrNull() }.distinct()
             val curId = st.current?.jellyfinItemIdOrNull()
             val prev = _target.value
             if (prev != null && prev != device.id) post("Sessions/$prev/Playing/Stop")
-            // That device is already playing and we aren't: just take over its controls instead of replacing its song.
-            if (device.itemId != null && !device.video && !st.isPlaying && prev != device.id) {
-                setTarget(device.id)
-                _targetSession.value = device
-                return@launch
-            }
+            autoTarget = false
             RemoteHook.bypass = true
             try { player.pause() } finally { RemoteHook.bypass = false }
             setTarget(device.id)
@@ -328,11 +330,17 @@ class JellyConnect @Inject constructor(
         }
     }
 
-    /** Brings playback back to this device from where the other one is. */
+    /** Brings playback back to this device from the one being controlled. */
     fun playHere() {
-        val t = _targetSession.value ?: run { setTarget(null); return }
+        val t = _targetSession.value
+        if (t == null) setTarget(null) else pullFrom(t)
+    }
+
+    /** Takes [t]'s queue and position onto this phone and stops [t]. */
+    fun pullFrom(t: RemoteSession) {
         scope.launch {
-            val ids = t.queueIds.ifEmpty { lastSentQueue }
+            val ids = t.queueIds.ifEmpty { if (t.id == _target.value) lastSentQueue else listOfNotNull(t.itemId) }
+            if (ids.isEmpty()) { toast("Nothing is playing on ${t.name}"); return@launch }
             noAutoUntil = System.currentTimeMillis() + 8_000L
             setTarget(null)
             post("Sessions/${t.id}/Playing/Stop")

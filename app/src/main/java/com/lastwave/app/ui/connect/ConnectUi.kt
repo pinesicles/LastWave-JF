@@ -140,6 +140,8 @@ private fun ConnectSheet(connect: JellyConnect) {
     val target by connect.target.collectAsStateWithLifecycle()
     val connected by connect.connected.collectAsStateWithLifecycle()
     val socketError by connect.socketError.collectAsStateWithLifecycle()
+    val phoneHasQueue by connect.phoneHasQueue.collectAsStateWithLifecycle()
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { connect.sheetOpen = true; onDispose { connect.sheetOpen = false } }
     ModalBottomSheet(onDismissRequest = ConnectUi::close) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
@@ -160,7 +162,15 @@ private fun ConnectSheet(connect: JellyConnect) {
                         if (d.video) Icons.Filled.Tv else Icons.Filled.Devices, d.name,
                         listOfNotNull(d.client.ifBlank { null }, if (d.video) "Watching a film or show" else d.title?.let { t -> d.artist?.let { "$it – $t" } ?: t } ?: "Idle").joinToString(" · "),
                         target == d.id,
-                    ) { connect.playOn(d); ConnectUi.close() }
+                    ) { expanded = if (expanded == d.id) null else d.id }
+                    androidx.compose.animation.AnimatedVisibility(expanded == d.id) {
+                        Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Only the actions that can do something right now are shown.
+                            if (phoneHasQueue) DeviceAction("Play on it", Modifier.weight(1f)) { connect.sendTo(d); ConnectUi.close() }
+                            if (!d.video && (d.itemId != null || d.queueIds.isNotEmpty())) DeviceAction("Bring here", Modifier.weight(1f)) { connect.pullFrom(d); ConnectUi.close() }
+                            if (target != d.id) DeviceAction("Just control", Modifier.weight(1f)) { connect.controlOnly(d); ConnectUi.close() }
+                        }
+                    }
                 }
                 if (sessions.isEmpty()) item {
                     Text(
@@ -171,6 +181,13 @@ private fun ConnectSheet(connect: JellyConnect) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DeviceAction(label: String, modifier: Modifier, onClick: () -> Unit) {
+    androidx.compose.material3.FilledTonalButton(onClick, modifier, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+        Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
     }
 }
 
