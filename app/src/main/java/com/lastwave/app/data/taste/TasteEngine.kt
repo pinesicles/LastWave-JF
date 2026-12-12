@@ -87,6 +87,7 @@ class TasteEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repo: JellyfinRepository,
     private val connectivity: JellyConnectivity,
+    private val genreResolver: com.lastwave.app.data.genre.GenreResolver,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val db = TasteDb(context)
@@ -353,7 +354,29 @@ class TasteEngine @Inject constructor(
     fun cachedGenres(t: PlayableTrack): List<String> = genresByKey[keyOf(t)].orEmpty()
 
     /** The genres of [t] (normalised): from the cache, else the server when it can be reached. Empty for songs that have none. */
-    suspend fun genresFor(t: PlayableTrack): List<String> = genresOf(t)
+    private val guessPrefs = context.getSharedPreferences("jw_genre_guess", Context.MODE_PRIVATE)
+
+    /**
+     * The song's genres; when it has no tag, a best guess from iTunes, MusicBrainz/ListenBrainz tags or Last.fm (what
+     * Picard-tagged files without genres need). Guesses are remembered, misses are retried after a week.
+     */
+    suspend fun genresFor(t: PlayableTrack): List<String> {
+        genresOf(t).takeIf { it.isNotEmpty() }?.let { return it }
+        val key = keyOf(t)
+        val saved = guessPrefs.getString(key, null)
+        if (saved != null) {
+            val ts = saved.substringBefore('|').toLongOrNull() ?: 0L
+            val g = saved.substringAfter('|').split(',').map { norm(it) }.filter { it.isNotBlank() }
+            if (g.isNotEmpty()) { genresByKey[key] = g; return g }
+            if (System.currentTimeMillis() - ts < 7L * 24 * 3600 * 1000) return emptyList()
+        }
+        if (!connectivity.online.value) return emptyList()
+        val guess = runCatching { genreResolver.resolve(t.title, t.artist) }.getOrNull() ?: return emptyList()
+        val g = guess.split(',').map { norm(it) }.filter { it.isNotBlank() }
+        guessPrefs.edit().putString(key, "${System.currentTimeMillis()}|${g.joinToString(",")}").apply()
+        if (g.isNotEmpty()) genresByKey[key] = g
+        return g
+    }
 
     private suspend fun genresOf(t: PlayableTrack): List<String> {
         val key = keyOf(t)

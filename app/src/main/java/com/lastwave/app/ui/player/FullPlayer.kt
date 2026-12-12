@@ -519,9 +519,10 @@ internal fun FullPlayer(
     )
     var lyricsFullscreen by remember(currentTab) { mutableStateOf(false) }
     var lyricsControlsVisible by remember(currentTab) { mutableStateOf(true) }
-    var headerControlsVisible by remember(track.videoId, track.title, currentTab) { mutableStateOf(true) }
-    var headerControlsInteraction by remember(track.videoId, track.title, currentTab) { mutableIntStateOf(0) }
-    LaunchedEffect(isOpen, track.videoId, track.title, currentTab, state.isPlaying, headerControlsInteraction) {
+    // Not keyed on the song: once it has faded out it stays hidden through skips and shows again on a tap.
+    var headerControlsVisible by remember(currentTab) { mutableStateOf(true) }
+    var headerControlsInteraction by remember(currentTab) { mutableIntStateOf(0) }
+    LaunchedEffect(isOpen, currentTab, headerControlsInteraction) {
         if (isOpen && currentTab == FullPlayerTab.NOW_PLAYING) {
             headerControlsVisible = true
             delay(5_000L)
