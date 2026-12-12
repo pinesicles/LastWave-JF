@@ -207,11 +207,14 @@ private fun LyricsCard(track: PlayableTrack, meaning: com.lastwave.app.data.behi
     val error by meaning.error.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(track.title, track.artist) {
-        text = meaning.lyricsOf(track)
+        text = kotlinx.coroutines.withTimeoutOrNull(10_000) { meaning.lyricsOf(track) }
         loaded = true
     }
     val hooks = remember(text) { text?.let { com.lastwave.app.data.behind.LyricHooks.analyse(it) } }
-    if (!loaded) return
+    if (!loaded) {
+        Card { Text("Looking for the lyrics\u2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        return
+    }
     if (text == null) {
         Card { Text("No lyrics found for this song, so there\u2019s nothing to analyse.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         return
