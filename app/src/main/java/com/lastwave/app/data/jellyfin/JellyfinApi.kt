@@ -459,7 +459,12 @@ class JellyfinApi @Inject constructor(
 
     fun newSocket(session: JellyfinSession, listener: okhttp3.WebSocketListener): okhttp3.WebSocket =
         http.newBuilder().pingInterval(30, java.util.concurrent.TimeUnit.SECONDS).build()
-            .newWebSocket(Request.Builder().url(socketUrl(session).replaceFirst("ws", "http")).build(), listener)
+            .newWebSocket(
+                Request.Builder().url(socketUrl(session).replaceFirst("ws", "http"))
+                    // Same header as the REST calls: a token only in the query string gets a 403 behind some proxies.
+                    .header("Authorization", authHeader(session.deviceId, session.token)).build(),
+                listener,
+            )
 
     /** Asks the server to rescan its libraries. Needs an admin account; callers ignore failures. */
     suspend fun refreshLibrary(session: JellyfinSession) {
