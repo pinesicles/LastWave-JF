@@ -37,7 +37,6 @@ import androidx.lifecycle.ViewModel
 import com.lastwave.app.data.behind.Behind
 import com.lastwave.app.data.behind.BehindRepository
 import com.lastwave.app.playback.PlayableTrack
-import com.lastwave.app.data.behind.SongMeaning
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
@@ -98,20 +97,6 @@ private fun Empty(message: String, onRetry: () -> Unit) {
 @Composable
 private fun Content(d: Behind, hasGenius: Boolean) {
     val uri = LocalUriHandler.current
-    // Condensed from what was written about the song: the story first, then the lyric annotations (checked ones first).
-    val gist = androidx.compose.runtime.remember(d) {
-        SongMeaning.summarize(listOfNotNull(d.story?.text) + d.annotations.sortedByDescending { it.verified }.map { it.text })
-    }
-    if (gist.isNotEmpty()) Card {
-        Text("In short", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(gist.joinToString(" "), style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Picked automatically from the story and annotations below",
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
     d.story?.let { story ->
         Card {
             Text("The story", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
