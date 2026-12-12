@@ -248,6 +248,17 @@ class AccountSync @Inject constructor(
         } catch (_: Exception) { false }
     }
 
+    /**
+     * Mirrors one playlist's unmatched songs to the server (`jw.left.<playlistId>`) so LastWave desktop can show them
+     * too, played from YouTube. [json] is a JSON array of {t, a, al, y}; null or empty removes the entry.
+     */
+    suspend fun pushLeftovers(playlistId: String, json: String?) = withContext(Dispatchers.IO) {
+        runCatching {
+            val s = session() ?: return@runCatching
+            api.setCustomPref(s, "jw.left.$playlistId", json)
+        }
+    }
+
     fun schedule() {
         val req = PeriodicWorkRequestBuilder<AccountWorker>(12, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()

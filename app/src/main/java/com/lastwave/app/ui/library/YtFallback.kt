@@ -139,6 +139,8 @@ class YtFallback @Inject constructor(
         val gate = Semaphore(4)
         val yt = coroutineScope { left.take(80).map { t -> async { gate.withPermit { resolve(pid, t, online) } } }.awaitAll().filterNotNull() }
         if (yt.isNotEmpty() && runCatching { downloads.collection(pid) != null }.getOrDefault(false)) runCatching { downloads.addYt(pid, yt) }
+        // New YouTube ids are known now: refresh the server copy so desktop gets them without searching.
+        if (yt.isNotEmpty()) ImportLeftovers.save(context, pid, ImportLeftovers.load(context, pid))
         Result(matched, yt)
     }
 }

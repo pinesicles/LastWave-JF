@@ -48,11 +48,37 @@ object ImportLeftovers {
         }
     }.getOrDefault(emptyList())
 
+    private val lastSent = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val publishScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     fun save(c: Context, playlistId: String, tracks: List<ImportTrack>) {
-        if (tracks.isEmpty()) { prefs(c).edit().remove(playlistId).apply(); return }
+        if (tracks.isEmpty()) { prefs(c).edit().remove(playlistId).apply(); publish(c, playlistId, null); return }
         val a = JSONArray()
         tracks.forEach { a.put(JSONObject().put("t", it.title).put("a", it.artist).put("al", it.album ?: "")) }
         prefs(c).edit().putString(playlistId, a.toString()).apply()
+        publish(c, playlistId, tracks)
+    }
+
+    /** Mirrors the list to the server so the desktop app can show these songs (with the YouTube id when it's known). */
+    private fun publish(c: Context, playlistId: String, tracks: List<ImportTrack>?) {
+        val app = c.applicationContext
+        publishScope.launch {
+            runCatching {
+                val json = tracks?.let { list ->
+                    val ytCache = app.getSharedPreferences("jw_yt_match", Context.MODE_PRIVATE)
+                    val arr = JSONArray()
+                    list.forEach { t ->
+                        val k = playlistId + "|" + com.lastwave.app.data.taste.TasteEngine.norm(t.title) + "|" + com.lastwave.app.data.taste.TasteEngine.norm(t.artist)
+                        val vid = runCatching { JSONObject(ytCache.getString(k, null) ?: "").optString("v") }.getOrDefault("")
+                        arr.put(JSONObject().put("t", t.title).put("a", t.artist).put("al", t.album ?: "").put("y", vid))
+                    }
+                    arr.toString()
+                }
+                if (lastSent.put(playlistId, json.hashCode()) != json.hashCode()) {
+                    com.lastwave.app.data.account.AccountSync.get(app).pushLeftovers(playlistId, json)
+                }
+            }
+        }
     }
 
     fun remove(c: Context, playlistId: String, t: ImportTrack) =
