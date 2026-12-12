@@ -30,6 +30,7 @@ class LyricMeaning @Inject constructor(
     @ApplicationContext private val context: Context,
     private val http: OkHttpClient,
     private val lyrics: LyricsRepository,
+    private val jellyLyrics: com.lastwave.app.data.jellyfin.JellyLyrics,
 ) {
     private val prefs = context.getSharedPreferences("jw_lyric_model", Context.MODE_PRIVATE)
     private val dir = File(context.filesDir, "lyric-model").apply { mkdirs() }
@@ -104,7 +105,12 @@ class LyricMeaning @Inject constructor(
     /** The song's plain lyrics, or null when none were found (or it's an instrumental). */
     suspend fun lyricsOf(t: PlayableTrack): String? {
         val r = runCatching {
-            lyrics.getLyrics(title = t.title, artist = t.artist, album = t.album, durationSeconds = t.durationMs?.let { (it / 1000).toInt() }, videoId = t.videoId)
+            // Same sources as the Now Playing lyrics: the lyrics file on your Jellyfin server first, then the online providers.
+            lyrics.getLyrics(
+                title = t.title, artist = t.artist, album = t.album, durationSeconds = t.durationMs?.takeIf { it > 0 }?.let { (it / 1000).toInt() },
+                wordByWord = false, videoId = t.videoId, localLrcPath = runCatching { jellyLyrics.pathFor(t) }.getOrNull(),
+                localAudioUrl = t.playbackUrl?.takeIf { it.startsWith("file://") || it.startsWith("content://") },
+            )
         }.getOrNull() as? LyricsResult.Success ?: return null
         if (r.isInstrumental) return null
         return (r.plainLyrics?.takeIf { it.isNotBlank() } ?: r.lines.joinToString("\n") { it.text }).takeIf { it.isNotBlank() }

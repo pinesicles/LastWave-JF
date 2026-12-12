@@ -383,6 +383,9 @@ class TasteEngine @Inject constructor(
         synchronized(remoteFb) { remoteFb.clear(); remoteFb.addAll(fbs.filter { it.ts >= from }) }
     }
 
+    /** When the last successful sync finished (0 = never this run). */
+    fun lastSyncMs(): Long = lastSync
+
     /** Reads the other devices' logs, then publishes this one if it changed. Quietly does nothing offline. */
     suspend fun syncNow() {
         syncMutex.withLock {

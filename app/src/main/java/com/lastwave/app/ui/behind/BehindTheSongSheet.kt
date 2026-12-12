@@ -211,7 +211,11 @@ private fun LyricsCard(track: PlayableTrack, meaning: com.lastwave.app.data.behi
         loaded = true
     }
     val hooks = remember(text) { text?.let { com.lastwave.app.data.behind.LyricHooks.analyse(it) } }
-    if (!loaded || (text == null)) return
+    if (!loaded) return
+    if (text == null) {
+        Card { Text("No lyrics found for this song, so there\u2019s nothing to analyse.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        return
+    }
     Card {
         Text("In the lyrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         hooks?.hooks?.takeIf { it.isNotEmpty() }?.let { h ->

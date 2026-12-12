@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material3.MaterialTheme
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,12 +35,13 @@ fun TasteSettingsSection(vm: TasteSettingsViewModel = hiltViewModel()) {
     var plays by remember { mutableStateOf(vm.taste.eventCount()) }
     androidx.compose.runtime.LaunchedEffect(Unit) { plays = vm.taste.eventCount() }
     var confirm by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val openPage = LocalJwOpen.current
     val primary = MaterialTheme.colorScheme.primaryContainer
     val onPrimary = MaterialTheme.colorScheme.onPrimaryContainer
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("Smart suggestions")
-        SettingsGroup(rowCount = 3) { index, position ->
+        SettingsGroup(rowCount = 4) { index, position ->
             when (index) {
                 0 -> SettingsActionCard(
                     icon = Icons.Filled.AutoAwesome, iconContainer = primary, iconTint = onPrimary,
@@ -54,6 +56,20 @@ fun TasteSettingsSection(vm: TasteSettingsViewModel = hiltViewModel()) {
                     subtitle = "${source.label}. Tap for options",
                     onClick = { openPage(JwPage.RADIO) },
                     position = position,
+                )
+                2 -> SettingsActionCard(
+                    icon = Icons.Filled.AutoAwesome, iconContainer = primary, iconTint = onPrimary,
+                    title = "Sync with other devices",
+                    subtitle = "Shares plays, thumbs and what you forgot through your Jellyfin server, and fetches the other devices'",
+                    onClick = {
+                        val before = vm.taste.lastSyncMs()
+                        android.widget.Toast.makeText(context, "Syncing\u2026", android.widget.Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            vm.taste.syncNow()
+                            plays = vm.taste.eventCount()
+                            android.widget.Toast.makeText(context, if (vm.taste.lastSyncMs() > before) "Synced" else "Couldn't reach the server", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }, position = position,
                 )
                 else -> SettingsActionCard(
                     icon = Icons.Filled.DeleteSweep, iconContainer = primary, iconTint = onPrimary,

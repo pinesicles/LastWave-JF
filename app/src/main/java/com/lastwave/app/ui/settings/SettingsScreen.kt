@@ -951,6 +951,7 @@ fun SettingsScreen(
 
                     SettingsTab.CONNECTORS -> {
                         item { JellyfinSettingsSection() }
+                        item { AccountCard() }
                         item { DroppedNeedleSettingsSection() }
                         item { GeniusSettingsSection() }
                         item { com.lastwave.app.ui.sync.SyncCenterSettingsEntry() }
