@@ -959,7 +959,8 @@ internal fun FullPlayer(
                 )
             }
             val heroAlpha by animateFloatAsState(
-                targetValue = if (currentTab == FullPlayerTab.NOW_PLAYING && !supportArtworkVisible) 1f else 0f,
+                // With lyrics open over a still cover, the cover steps aside so the fluid background shows behind the lyrics.
+                targetValue = if (currentTab == FullPlayerTab.NOW_PLAYING && !supportArtworkVisible && !(playerLyricsActive && activeCanvas == null)) 1f else 0f,
                 animationSpec = tween(280, easing = FastOutSlowInEasing),
                 label = "heroAlpha",
             )
@@ -1352,7 +1353,7 @@ internal fun FullPlayer(
                     !playerLyricsActive || currentTab != FullPlayerTab.NOW_PLAYING -> 0f
                     solidBackgroundVisible && isThemeLight -> 0f
                     // A moving canvas behind text needs a little more than a still cover.
-                    showFullBleed -> if (activeCanvas != null) 0.58f else 0.5f
+                    showFullBleed -> if (activeCanvas != null) 0.58f else 0.2f
                     else -> 0.2f
                 },
                 animationSpec = tween(320),
