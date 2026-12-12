@@ -138,6 +138,9 @@ internal fun BehindCards(
         }
     }
     LyricsCard(lyricsState, progress, d?.annotations.orEmpty())
+    com.lastwave.app.ui.behind.LyricInsightCard(track, viewModel.meaning, d) { body ->
+        GlassCard { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) { Column { body() } } }
+    }
     if (d != null && d.credits.isNotEmpty()) {
         GlassCard {
             Text("The people", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)

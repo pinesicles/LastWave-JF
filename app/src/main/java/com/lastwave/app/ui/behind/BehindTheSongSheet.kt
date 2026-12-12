@@ -86,7 +86,7 @@ fun BehindTheSongSheet(track: PlayableTrack, onDismiss: () -> Unit, viewModel: B
                     }
                 }
             }
-            LyricsCard(track, viewModel.meaning, (ui as? BehindUi.Done)?.data)
+            LyricInsightCard(track, viewModel.meaning, (ui as? BehindUi.Done)?.data)
         }
     }
 }
@@ -197,7 +197,12 @@ private fun AnnotationCard(a: com.lastwave.app.data.behind.Annotation) {
 
 /** The lyrics on their own: the lines the song keeps repeating and its recurring words, plus an optional on-device explanation. */
 @Composable
-private fun LyricsCard(track: PlayableTrack, meaning: com.lastwave.app.data.behind.LyricMeaning, behind: Behind?) {
+internal fun LyricInsightCard(
+    track: PlayableTrack,
+    meaning: com.lastwave.app.data.behind.LyricMeaning,
+    behind: Behind?,
+    wrap: @Composable (@Composable () -> Unit) -> Unit = { Card(it) },
+) {
     var text by remember(track.title, track.artist) { mutableStateOf<String?>(null) }
     var loaded by remember(track.title, track.artist) { mutableStateOf(false) }
     var answer by remember(track.title, track.artist) { mutableStateOf(meaning.saved(track)) }
@@ -212,14 +217,14 @@ private fun LyricsCard(track: PlayableTrack, meaning: com.lastwave.app.data.behi
     }
     val hooks = remember(text) { text?.let { com.lastwave.app.data.behind.LyricHooks.analyse(it) } }
     if (!loaded) {
-        Card { Text("Looking for the lyrics\u2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        wrap { Text("Looking for the lyrics\u2026", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         return
     }
     if (text == null) {
-        Card { Text("No lyrics found for this song, so there\u2019s nothing to analyse.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        wrap { Text("No lyrics found for this song, so there\u2019s nothing to analyse.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         return
     }
-    Card {
+    wrap {
         Text("In the lyrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         hooks?.hooks?.takeIf { it.isNotEmpty() }?.let { h ->
             Spacer(Modifier.height(8.dp))
