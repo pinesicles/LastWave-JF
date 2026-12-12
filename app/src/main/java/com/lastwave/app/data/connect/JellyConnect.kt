@@ -98,6 +98,9 @@ class JellyConnect @Inject constructor(
     val remoteTrack = MutableStateFlow<PlayableTrack?>(null)
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
+    private val _socketError = MutableStateFlow<String?>(null)
+    /** Why the live connection isn't up (shown in the device list), or null. */
+    val socketError: StateFlow<String?> = _socketError.asStateFlow()
 
     @Volatile private var started = false
     @Volatile private var socket: WebSocket? = null
@@ -115,7 +118,8 @@ class JellyConnect @Inject constructor(
         if (started) return
         started = true
         RemoteHook.handler = this
-        scope.launch { jelly.session.collect { s -> mySession = s; if (s == null) close() } }
+        // Register right away over plain HTTP: other devices only list this one once the server knows it can be controlled, and that must not wait for the live connection.
+        scope.launch { jelly.session.collect { s -> mySession = s; if (s == null) close() else runCatching { register(s) } } }
         scope.launch { socketLoop() }
         scope.launch { reportLoop() }
     }
@@ -131,6 +135,7 @@ class JellyConnect @Inject constructor(
         while (scope.isActive) {
             val s = mySession
             if (s == null) { delay(3_000); continue }
+            runCatching { register(s) }
             val ok = try { runSocket(s) } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
             backoff = if (ok) 3_000L else (backoff * 2).coerceAtMost(60_000L)
             delay(backoff)
@@ -146,6 +151,7 @@ class JellyConnect @Inject constructor(
                 openedAt = System.currentTimeMillis()
                 socket = webSocket
                 _connected.value = true
+                _socketError.value = null
                 scope.launch { runCatching { register(s) }; if (watching) sendSessionsStart() }
             }
 
@@ -169,7 +175,10 @@ class JellyConnect @Inject constructor(
                 if (cont.isActive) cont.resume(System.currentTimeMillis() - openedAt > 20_000L)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = finish()
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = finish()
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                _socketError.value = response?.let { "The server answered HTTP ${it.code} to the live connection" } ?: (t.message ?: "Couldn't open the live connection")
+                finish()
+            }
         })
         cont.invokeOnCancellation { ws.cancel() }
     }

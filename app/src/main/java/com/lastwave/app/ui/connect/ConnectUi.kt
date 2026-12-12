@@ -139,12 +139,13 @@ private fun ConnectSheet(connect: JellyConnect) {
     val sessions by connect.sessions.collectAsStateWithLifecycle()
     val target by connect.target.collectAsStateWithLifecycle()
     val connected by connect.connected.collectAsStateWithLifecycle()
+    val socketError by connect.socketError.collectAsStateWithLifecycle()
     DisposableEffect(Unit) { connect.sheetOpen = true; onDispose { connect.sheetOpen = false } }
     ModalBottomSheet(onDismissRequest = ConnectUi::close) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Jelly Connect", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
             Text(
-                if (connected) "Choose where to play" else "Connecting to your server…",
+                if (connected) "Choose where to play" else "Live connection to your server isn\u2019t up" + (socketError?.let { ": $it. You can see and control devices, but they can\u2019t control this phone." } ?: "\u2026"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )

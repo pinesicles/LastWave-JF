@@ -65,26 +65,67 @@ class LyricMeaning @Inject constructor(
         if (!on) closeEngine()
     }
 
-    /** Downloads the model (about 550 MB) to the app's private storage. Safe to call again after a failure. */
-    suspend fun download() = withContext(Dispatchers.IO) {
-        if (_progress.value != null) return@withContext
+    /** Starts (or resumes) the model download as background work with a notification, so leaving Settings or the app doesn't stop it. */
+    @Suppress("RedundantSuspendModifier")
+    suspend fun download() {
+        if (_installed.value) return
         _error.value = null
         _progress.value = 0f
+        androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+            WORK_NAME, androidx.work.ExistingWorkPolicy.KEEP,
+            androidx.work.OneTimeWorkRequestBuilder<LyricModelWorker>()
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+                .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, java.util.concurrent.TimeUnit.SECONDS)
+                .build(),
+        )
+    }
+
+    /**
+     * The download itself, run by [LyricModelWorker]. Keeps what it already has in model.part and carries on from there
+     * after an interruption. Returns false for a failure worth retrying (no network), throws for one that isn't.
+     */
+    suspend fun downloadNow(onProgress: (Float) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        _error.value = null
         val part = File(dir, "model.part")
         try {
-            http.newCall(Request.Builder().url(modelUrl).apply { hfToken.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }.build()).execute().use { r ->
-                if (!r.isSuccessful) error("The download link answered ${r.code}")
+            val have = if (part.exists()) part.length() else 0L
+            val req = Request.Builder().url(modelUrl).apply {
+                hfToken.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+                if (have > 0) header("Range", "bytes=$have-")
+            }.build()
+            http.newBuilder().readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+                if (r.code == 416) { // already complete
+                    if (part.length() > 0) return@use
+                }
+                if (!r.isSuccessful) {
+                    if (r.code in 500..599) return@withContext false
+                    error(
+                        when (r.code) {
+                            401, 403 -> "Hugging Face refused the download (${r.code}). Accept the model's licence on its page and check the token."
+                            404 -> "The model link wasn't found (404). Check the link."
+                            else -> "The download link answered ${r.code}"
+                        },
+                    )
+                }
+                val resumed = r.code == 206 && have > 0
                 val body = r.body ?: error("Empty answer")
-                val total = body.contentLength().takeIf { it > 0 } ?: 0L
-                var done = 0L
-                body.byteStream().use { input -> part.outputStream().use { out ->
+                val total = body.contentLength().takeIf { it > 0 }?.let { if (resumed) it + have else it } ?: 0L
+                var done = if (resumed) have else 0L
+                body.byteStream().use { input -> java.io.FileOutputStream(part, resumed).use { out ->
                     val buf = ByteArray(256 * 1024)
+                    var lastReport = -1
                     while (true) {
+                        ensureActive()
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
                         done += n
-                        if (total > 0) _progress.value = done.toFloat() / total
+                        if (total > 0) {
+                            val f = done.toFloat() / total
+                            _progress.value = f
+                            val pct = (f * 100).toInt()
+                            if (pct != lastReport) { lastReport = pct; onProgress(f) }
+                        }
                     }
                 } }
             }
@@ -92,15 +133,31 @@ class LyricMeaning @Inject constructor(
             modelFile.delete()
             if (!part.renameTo(modelFile)) error("Couldn't save the model")
             _installed.value = true
+            _progress.value = null
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            // Network dropped: keep the partial file and let WorkManager retry.
+            false
         } catch (e: Exception) {
             part.delete()
             _error.value = e.message ?: "Download failed"
-        } finally {
             _progress.value = null
+            throw e
         }
     }
 
+    /** Marks the download as not running (used when the worker gives up). */
+    fun downloadStopped(message: String? = null) {
+        _progress.value = null
+        if (message != null) _error.value = message
+    }
+
     fun delete() {
+        androidx.work.WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+        File(dir, "model.part").delete()
+        _progress.value = null
         closeEngine()
         modelFile.delete()
         _installed.value = false
@@ -156,7 +213,45 @@ class LyricMeaning @Inject constructor(
         engine = null
     }
 
+    @dagger.hilt.EntryPoint
+    @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+    interface Entry { fun meaning(): LyricMeaning }
+
     companion object {
+        const val WORK_NAME = "lyric-model-download"
+        fun get(c: Context): LyricMeaning = dagger.hilt.android.EntryPointAccessors.fromApplication(c.applicationContext, Entry::class.java).meaning()
         const val DEFAULT_URL = "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
+    }
+}
+
+/** Downloads the lyric model in the background with a progress notification, and picks up where it left off if interrupted. */
+class LyricModelWorker(context: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
+    private fun info(percent: Int): androidx.work.ForegroundInfo {
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        manager.createNotificationChannel(android.app.NotificationChannel("lyric_model", "Lyric model download", android.app.NotificationManager.IMPORTANCE_LOW))
+        val n = androidx.core.app.NotificationCompat.Builder(applicationContext, "lyric_model")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Downloading the lyric model")
+            .setContentText(if (percent < 0) "Starting\u2026" else "$percent%")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(100, percent.coerceAtLeast(0), percent < 0)
+            .build()
+        return androidx.work.ForegroundInfo(4713, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+
+    override suspend fun getForegroundInfo(): androidx.work.ForegroundInfo = info(-1)
+
+    override suspend fun doWork(): Result {
+        val m = LyricMeaning.get(applicationContext)
+        runCatching { setForeground(info(-1)) }
+        return try {
+            if (m.downloadNow { f -> runCatching { kotlinx.coroutines.runBlocking { setForeground(info((f * 100).toInt())) } } }) Result.success()
+            else Result.retry()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) { m.downloadStopped(); throw e }
+            m.downloadStopped(e.message)
+            Result.failure()
+        }
     }
 }
