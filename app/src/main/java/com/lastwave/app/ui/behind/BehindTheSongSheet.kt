@@ -37,11 +37,13 @@ import androidx.lifecycle.ViewModel
 import com.lastwave.app.data.behind.Behind
 import com.lastwave.app.data.behind.BehindRepository
 import com.lastwave.app.playback.PlayableTrack
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
 @HiltViewModel
-class BehindViewModel @Inject constructor(val repo: BehindRepository) : ViewModel()
+class BehindViewModel @Inject constructor(val repo: BehindRepository, val meaning: com.lastwave.app.data.behind.LyricMeaning) : ViewModel()
 
 private sealed interface BehindUi {
     data object Loading : BehindUi
@@ -84,6 +86,7 @@ fun BehindTheSongSheet(track: PlayableTrack, onDismiss: () -> Unit, viewModel: B
                     }
                 }
             }
+            LyricsCard(track, viewModel.meaning, (ui as? BehindUi.Done)?.data)
         }
     }
 }
@@ -188,6 +191,65 @@ private fun AnnotationCard(a: com.lastwave.app.data.behind.Annotation) {
             if (!open && a.text.length > 260) {
                 Text("Tap to read more", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** The lyrics on their own: the lines the song keeps repeating and its recurring words, plus an optional on-device explanation. */
+@Composable
+private fun LyricsCard(track: PlayableTrack, meaning: com.lastwave.app.data.behind.LyricMeaning, behind: Behind?) {
+    var text by remember(track.title, track.artist) { mutableStateOf<String?>(null) }
+    var loaded by remember(track.title, track.artist) { mutableStateOf(false) }
+    var answer by remember(track.title, track.artist) { mutableStateOf(meaning.saved(track)) }
+    var busy by remember(track.title, track.artist) { mutableStateOf(false) }
+    val enabled by meaning.enabled.collectAsStateWithLifecycle()
+    val installed by meaning.installed.collectAsStateWithLifecycle()
+    val error by meaning.error.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(track.title, track.artist) {
+        text = meaning.lyricsOf(track)
+        loaded = true
+    }
+    val hooks = remember(text) { text?.let { com.lastwave.app.data.behind.LyricHooks.analyse(it) } }
+    if (!loaded || (text == null)) return
+    Card {
+        Text("In the lyrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        hooks?.hooks?.takeIf { it.isNotEmpty() }?.let { h ->
+            Spacer(Modifier.height(8.dp))
+            Text("Keeps coming back to", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            h.forEach { Text("“$it”", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium) }
+        }
+        hooks?.words?.takeIf { it.isNotEmpty() }?.let { w ->
+            Spacer(Modifier.height(8.dp))
+            Text("Recurring words", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(w.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (hooks == null) Text("Not enough repeated lines to pick out.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (enabled && installed) {
+            Spacer(Modifier.height(12.dp))
+            Text("What it means", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val a = answer
+            when {
+                a != null -> {
+                    Text(a, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Written on this phone from the lyrics. It can be wrong.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                busy -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Reading the lyrics. This can take up to a minute.", style = MaterialTheme.typography.bodySmall)
+                }
+                else -> androidx.compose.material3.TextButton(onClick = {
+                    busy = true
+                    scope.launch {
+                        val others = behind?.let { b -> listOfNotNull(b.story?.text) + b.annotations.take(3).map { it.text } }?.joinToString(" ")
+                        answer = meaning.explain(track, text.orEmpty(), others)
+                        busy = false
+                    }
+                }) { Text("Explain this song") }
+            }
+            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
     }
 }

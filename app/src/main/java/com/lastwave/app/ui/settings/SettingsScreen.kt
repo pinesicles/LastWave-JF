@@ -1712,6 +1712,7 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.LYRICS -> {
+                        item { LyricMeaningSettingsSection() }
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(textContext.getString(R.string.set_lyrics_and_sync))

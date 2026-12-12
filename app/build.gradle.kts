@@ -456,6 +456,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // Optional on-device model for "What the lyrics mean" (off by default; the model file is downloaded by the user)
+    implementation("com.google.mediapipe:tasks-genai:0.10.24")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

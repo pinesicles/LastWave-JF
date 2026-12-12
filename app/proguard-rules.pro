@@ -96,3 +96,8 @@
 # Keep Wear OS Data Layer listener and shared protocol models
 -keep class com.lastwave.core.sync.** { *; }
 -keep class * extends com.google.android.gms.wearable.WearableListenerService { <init>(...); }
+
+# MediaPipe LLM inference (optional lyric model)
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.mediapipe.proto.**
+-dontwarn com.google.protobuf.**
