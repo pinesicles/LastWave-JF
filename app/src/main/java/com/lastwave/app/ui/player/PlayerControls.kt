@@ -127,6 +127,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
@@ -682,6 +683,24 @@ internal fun PlayerUtilityControls(
                 description = audioDescription,
                 icon = if (isCustomAudio) Icons.Rounded.Tune else Icons.Rounded.VolumeUp,
                 onClick = onOpenAudioControls,
+                background = segmentColor,
+                foreground = pillForeground,
+                shape = RoundedCornerShape(8.dp),
+                iconSize = iconSize,
+                useGlass = glass,
+                isTranslucent = translucent,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                haptic = HapticFeedbackType.ContextClick,
+            )
+            val voice = com.lastwave.app.ui.voice.rememberVoice()
+            androidx.compose.runtime.LaunchedEffect(voice.reply) {
+                voice.reply?.let { android.widget.Toast.makeText(textContext, it, android.widget.Toast.LENGTH_SHORT).show() }
+            }
+            PlayerModeButton(
+                active = voice.listening,
+                description = "Voice control",
+                icon = Icons.Rounded.Mic,
+                onClick = voice.listen,
                 background = segmentColor,
                 foreground = pillForeground,
                 shape = RoundedCornerShape(8.dp),

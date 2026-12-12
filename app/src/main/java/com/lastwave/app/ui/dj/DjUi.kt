@@ -373,7 +373,6 @@ fun DjStrip(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = Modifi
     val context = LocalContext.current
     val dj = remember { DjController.get(context) }
     val ui by dj.ui.collectAsStateWithLifecycle()
-    val talk = rememberDjTalk(player)
     if (!ui.active) return
     Row(
         modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(com.lastwave.app.ui.theme.liquidGlassContainerColor(Color.Black.copy(alpha = 0.30f))).liquidGlassChrome(RoundedCornerShape(22.dp), com.lastwave.app.ui.theme.LocalLiquidGlass.current, com.lastwave.app.ui.theme.LiquidGlassPreset.PlayerControls).padding(start = 14.dp, end = 4.dp),
@@ -386,7 +385,6 @@ fun DjStrip(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = Modifi
             Modifier.weight(1f).clickable { onOpen() },
             color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        IconButton(onClick = talk) { Icon(Icons.Filled.Mic, "Talk to the DJ", tint = Color.White.copy(alpha = 0.9f)) }
         ThumbButtons(ui.thumb, { dj.thumb(it) }, tint = Color.White.copy(alpha = 0.9f))
         IconButton(onClick = { dj.skipCategory(player) }) { Icon(Icons.Filled.SkipNext, "Skip category", tint = Color.White.copy(alpha = 0.9f)) }
     }
