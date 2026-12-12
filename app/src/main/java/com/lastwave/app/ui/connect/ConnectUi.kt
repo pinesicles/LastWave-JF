@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -140,6 +141,7 @@ private fun ConnectSheet(connect: JellyConnect) {
     val target by connect.target.collectAsStateWithLifecycle()
     val connected by connect.connected.collectAsStateWithLifecycle()
     val socketError by connect.socketError.collectAsStateWithLifecycle()
+    val targetName = connect.targetSession.collectAsStateWithLifecycle().value?.name
     val phoneHasQueue by connect.phoneHasQueue.collectAsStateWithLifecycle()
     var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { connect.sheetOpen = true; onDispose { connect.sheetOpen = false } }
@@ -156,6 +158,9 @@ private fun ConnectSheet(connect: JellyConnect) {
                     DeviceRow(Icons.Filled.PhoneAndroid, "This device", "Play here", target == null) {
                         connect.playHere(); ConnectUi.close()
                     }
+                }
+                if (target != null) item {
+                    DeviceRow(Icons.Filled.Close, "Stop controlling", "Leave ${targetName ?: "it"} playing and let go", false) { connect.stopControlling(); ConnectUi.close() }
                 }
                 items(sessions, key = { it.id }) { d ->
                     DeviceRow(

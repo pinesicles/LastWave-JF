@@ -330,6 +330,12 @@ class JellyConnect @Inject constructor(
         }
     }
 
+    /** Lets go of the controlled device and leaves it playing. Auto-follow stays off for a while so it doesn't grab it again. */
+    fun stopControlling() {
+        noAutoUntil = System.currentTimeMillis() + 10 * 60_000L
+        setTarget(null)
+    }
+
     /** Brings playback back to this device from the one being controlled. */
     fun playHere() {
         val t = _targetSession.value
