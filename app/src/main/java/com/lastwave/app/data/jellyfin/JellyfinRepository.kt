@@ -403,7 +403,7 @@ class JellyfinRepository @Inject constructor(
         api.setFavorite(requireSession(), itemId, favorite)
 
     /** Cover art URL for a row, or null when the item has no picture. No network call. */
-    fun coverUrl(session: JellyfinSession, item: JfItem, size: Int = 400): String? {
+    fun coverUrl(session: JellyfinSession, item: JfItem, size: Int = 512): String? {
         // No connection: the copy saved earlier (covers you've looked at are kept, not just downloaded ones).
         if (!covers.online) covers.saved(item.id)?.let { return it }
         val tag = item.imageTags["Primary"] ?: return covers.saved(item.id)
@@ -412,7 +412,7 @@ class JellyfinRepository @Inject constructor(
     }
 
     /** Cover art URL for an album/artist/playlist row. */
-    suspend fun imageUrl(item: JfItem, size: Int = 600): String? {
+    suspend fun imageUrl(item: JfItem, size: Int = 1000): String? {
         val s = store.current() ?: return null
         val tag = item.imageTags["Primary"] ?: return null
         return api.imageUrl(s, item.id, tag, size)

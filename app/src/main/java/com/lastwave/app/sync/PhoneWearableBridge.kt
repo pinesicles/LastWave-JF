@@ -256,13 +256,13 @@ class PhoneWearableBridge @Inject constructor(
             .filter { (it.name ?: "").trim().lowercase() !in have }
             .forEach { p ->
                 out += WearPlaylistItem(id = WearShelves.PLAYLIST_PREFIX + p.id, title = (p.name ?: "Playlist").take(200),
-                    artworkUrl = runCatching { jelly.coverUrl(s, p, 96) }.getOrNull(), trackCount = p.childCount ?: 0,
+                    artworkUrl = runCatching { jelly.coverUrl(s, p, 160) }.getOrNull(), trackCount = p.childCount ?: 0,
                     contentVersion = p.childCount ?: 0, source = "Jellyfin")
             }
         albumsResult.getOrDefault(emptyList()).forEach { a ->
             out += WearPlaylistItem(id = WearShelves.ALBUM_PREFIX + a.id, title = (a.name ?: "Album").take(200),
                 subtitle = (a.albumArtist ?: a.artists.firstOrNull()).orEmpty(),
-                artworkUrl = runCatching { jelly.coverUrl(s, a, 96) }.getOrNull(), trackCount = a.childCount ?: 0,
+                artworkUrl = runCatching { jelly.coverUrl(s, a, 160) }.getOrNull(), trackCount = a.childCount ?: 0,
                 contentVersion = a.childCount ?: 0, source = "Jellyfin")
         }
         if (playlistsResult.isSuccess || albumsResult.isSuccess) saveShelfCache(out)
@@ -423,24 +423,33 @@ class PhoneWearableBridge @Inject constructor(
             require(payload.toByteArray(Charsets.UTF_8).size <= 90_000)
             val request = PutDataMapRequest.create(path)
             request.dataMap.putString("payload", payload)
-            artwork?.let { uri -> artworkAsset(uri)?.let { request.dataMap.putAsset("artwork", it) } }
-            for ((key, uri) in artworkItems) artworkAsset(uri)?.let { request.dataMap.putAsset(key, it) }
+            artwork?.let { uri -> artworkAsset(uri, 360)?.let { request.dataMap.putAsset("artwork", it) } }
+            for ((key, uri) in artworkItems) artworkAsset(uri, 160)?.let { request.dataMap.putAsset(key, it) }
             dataClient.putDataItem(request.asPutDataRequest().setUrgent()).await()
             Unit
         }
 
-    private suspend fun artworkAsset(uri: String): Asset? {
-        synchronized(artworkCache) { if (artworkCache.containsKey(uri)) return artworkCache[uri] }
+    /** [px]: the watch's current-song cover is shown nearly full screen (360), list thumbnails are small (160). */
+    private suspend fun artworkAsset(uri: String, px: Int): Asset? {
+        val key = "$px|$uri"
+        synchronized(artworkCache) { if (artworkCache.containsKey(key)) return artworkCache[key] }
         val result = context.imageLoader.execute(
-            ImageRequest.Builder(context).data(uri).size(96).allowHardware(false).build(),
+            ImageRequest.Builder(context).data(uri).size(px).allowHardware(false).build(),
         )
-        val asset = (result as? SuccessResult)?.drawable?.toBitmap(96, 96)?.let { bitmap ->
-            ByteArrayOutputStream().use { bytes ->
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, bytes)
-                Asset.createFromBytes(bytes.toByteArray())
-            }
+        val asset = (result as? SuccessResult)?.drawable?.toBitmap(px, px)?.let { bitmap ->
+            // The watch refuses files over 128 KB, so step the quality down for busy artwork instead of losing the cover.
+            var quality = 90
+            var data: ByteArray
+            do {
+                data = ByteArrayOutputStream().use { bytes ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, bytes)
+                    bytes.toByteArray()
+                }
+                quality -= 8
+            } while (data.size > 120 * 1024 && quality > 50)
+            Asset.createFromBytes(data)
         }
-        synchronized(artworkCache) { artworkCache[uri] = asset }
+        synchronized(artworkCache) { artworkCache[key] = asset }
         return asset
     }
 
@@ -468,7 +477,7 @@ private fun PlayableTrack.toWearTrackItem() = WearTrackItem(id = wearId(), title
 private fun DownloadedTrackEntity.toPhoneTrack() = PlayableTrack(title = title, artist = artist, album = album,
     artworkUrl = artworkUrl, internalTrackId = trackKey, playbackUrl = mediaStoreUri ?: filePath, durationMs = durationMs)
 
-private fun String?.smallArtwork(): String? = this?.replace(Regex("=w\\d+-h\\d+"), "=w96-h96")
+private fun String?.smallArtwork(): String? = this?.replace(Regex("=w\\d+-h\\d+"), "=w360-h360")
 
 internal fun PlaybackCommand.queueTargetIndex(queue: List<PlayableTrack>): Int? {
     val index = trackIndex ?: return null

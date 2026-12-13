@@ -610,7 +610,7 @@ class JellyfinApi @Inject constructor(
 
     // ---- URL builders (no network) ---------------------------------------
 
-    fun imageUrl(session: JellyfinSession, itemId: String, tag: String?, size: Int = 600): String =
+    fun imageUrl(session: JellyfinSession, itemId: String, tag: String?, size: Int = 1000): String =
         urlBuilder(session.serverUrl, "Items", itemId, "Images", "Primary").apply {
             addQueryParameter("fillWidth", size.toString())
             addQueryParameter("fillHeight", size.toString())

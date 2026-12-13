@@ -52,7 +52,7 @@ class JellyCovers @Inject constructor(
         scope.launch {
             try {
                 val tmp = File(dir, "$id.tmp")
-                api.downloadToFile(session, api.imageUrl(session, id, tag, 600), tmp) {}
+                api.downloadToFile(session, api.imageUrl(session, id, tag, 1000), tmp) {}
                 if (tmp.length() > 0 && tmp.renameTo(file(id))) { known[id] = tag; prefs.edit().putString(id, tag).apply() } else tmp.delete()
                 if (++saves % 40 == 0) trim()
             } catch (_: Exception) {
