@@ -44,8 +44,24 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
     var token by remember { mutableStateOf(m.hfToken) }
     val primary = MaterialTheme.colorScheme.primaryContainer
     val onPrimary = MaterialTheme.colorScheme.onPrimaryContainer
+    var geminiKey by remember { mutableStateOf(m.geminiKey) }
+    var geminiModel by remember { mutableStateOf(m.geminiModel) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("Lyric meaning")
+        SectionLabel("Lyric meaning online (Gemini)")
+        OutlinedTextField(
+            value = geminiKey, onValueChange = { geminiKey = it; m.geminiKey = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Gemini API key") }, maxLines = 1,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            supportingText = { Text("Free from Google AI Studio. With a key, \u201cExplain this song\u201d uses Gemini while you\u2019re online, and falls back to the model on this phone offline. On the free plan Google may use what you send (the lyrics) to improve its products.") },
+        )
+        androidx.compose.material3.TextButton(onClick = { runCatching { uri.openUri("https://aistudio.google.com/apikey") } }) { Text("Get a free key") }
+        if (geminiKey.isNotBlank()) OutlinedTextField(
+            value = geminiModel, onValueChange = { geminiModel = it; m.geminiModel = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Gemini model") }, maxLines = 1,
+            supportingText = { Text("Google renames models often. If you see \u201cdoesn\u2019t know the model\u201d, check the current free model names in AI Studio.") },
+        )
+        SectionLabel("Lyric meaning on this phone")
         SettingsGroup(rowCount = if (installed) 2 else 1) { index, position ->
             when (index) {
                 0 -> SettingsToggleCard(

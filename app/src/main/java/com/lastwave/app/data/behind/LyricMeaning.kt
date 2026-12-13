@@ -15,7 +15,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -56,6 +58,22 @@ class LyricMeaning @Inject constructor(
         set(v) { prefs.edit().putString("hf", v.trim()).apply() }
 
     val ready: Boolean get() = _enabled.value && _installed.value
+
+    /** Optional free Google AI Studio key: when set and online, Gemini writes the explanation (far better than a phone-sized model). */
+    var geminiKey: String
+        get() = prefs.getString("gemini_key", "") ?: ""
+        set(v) { prefs.edit().putString("gemini_key", v.trim()).apply(); _hasGemini.value = v.isNotBlank() }
+
+    /** Model names change often, so this is editable. */
+    var geminiModel: String
+        get() = prefs.getString("gemini_model", DEFAULT_GEMINI) ?: DEFAULT_GEMINI
+        set(v) { prefs.edit().putString("gemini_model", v.trim().ifBlank { DEFAULT_GEMINI }).apply() }
+
+    private val _hasGemini = MutableStateFlow(prefs.getString("gemini_key", "").orEmpty().isNotBlank())
+    val hasGemini: StateFlow<Boolean> = _hasGemini.asStateFlow()
+
+    /** True when the answer on screen came from Gemini, so the card can say who wrote it. */
+    @Volatile var lastViaGemini = false
 
     private val lock = Mutex()
     private var engine: LlmInference? = null
@@ -187,17 +205,17 @@ class LyricMeaning @Inject constructor(
         val lines = r.lines.ifEmpty { r.plainLyrics.orEmpty().lines().map { com.lastwave.app.data.lyrics.LyricLine(timeMs = 0L, text = it) } }
             .filter { it.text.isNotBlank() && !it.text.trim().startsWith("[") }
             .distinctBy { it.text.trim().lowercase() }
-        val original = lines.joinToString("\n") { it.text }.takeIf { it.isNotBlank() }
-            ?: return r.plainLyrics?.takeIf { it.isNotBlank() }
-        // A 0.5B model can't read Russian, Japanese and the like, so give it the English translation the lyrics screen already makes.
+        return lines.joinToString("\n") { it.text }.takeIf { it.isNotBlank() } ?: r.plainLyrics?.takeIf { it.isNotBlank() }
+    }
+
+    /** A 0.5B model can't read Russian, Japanese and the like, so give it the English translation the lyrics screen already makes. */
+    private suspend fun forSmallModel(t: PlayableTrack, original: String): String {
         val letters = original.filter { it.isLetter() }
-        if (letters.isNotEmpty() && letters.count { it.code > 0x024F } * 3 > letters.length) {
-            val tr = runCatching {
-                com.lastwave.app.data.lyrics.LyricsTranslation.translate("${t.artist}|${t.title}", lines, "en")
-            }.getOrNull() as? com.lastwave.app.data.lyrics.LyricsTranslation.Result.Translated
-            if (tr != null) return lines.mapIndexed { i, l -> tr.subLines.getOrNull(i) ?: l.text }.joinToString("\n")
-        }
-        return original
+        if (letters.isEmpty() || letters.count { it.code > 0x024F } * 3 <= letters.length) return original
+        val lines = original.lines().map { com.lastwave.app.data.lyrics.LyricLine(timeMs = 0L, text = it) }
+        val tr = runCatching { com.lastwave.app.data.lyrics.LyricsTranslation.translate("${t.artist}|${t.title}", lines, "en") }
+            .getOrNull() as? com.lastwave.app.data.lyrics.LyricsTranslation.Result.Translated ?: return original
+        return lines.mapIndexed { i, l -> tr.subLines.getOrNull(i) ?: l.text }.joinToString("\n")
     }
 
     private fun answerFile(t: PlayableTrack): File {
@@ -205,11 +223,63 @@ class LyricMeaning @Inject constructor(
         return File(File(dir, "answers").apply { mkdirs() }, "$h.txt")
     }
 
-    fun saved(t: PlayableTrack): String? = answerFile(t).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
+    private fun savedRaw(t: PlayableTrack): String? = answerFile(t).takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
+
+    fun saved(t: PlayableTrack): String? = savedRaw(t)?.removePrefix(GEMINI_MARK)
+
+    fun savedViaGemini(t: PlayableTrack): Boolean = savedRaw(t)?.startsWith(GEMINI_MARK) == true
 
     /** [extra]: what others wrote about the song (Genius story, annotations), when available. */
     suspend fun explain(t: PlayableTrack, text: String, extra: String?): String? = withContext(Dispatchers.Default) {
-        lock.withLock {
+        _error.value = null
+        val g = if (geminiKey.isNotBlank()) askGemini(t, text, extra) else null to null
+        val online = g.first
+        val geminiError = g.second
+        lastViaGemini = online != null
+        val out = online ?: if (_enabled.value && _installed.value) onDevice(t, text, extra) else null
+        if (out == null && _error.value == null) _error.value = geminiError ?: "Couldn\u2019t explain this one."
+        out?.takeIf { it.isNotBlank() }?.also { runCatching { answerFile(t).writeText(if (online != null) GEMINI_MARK + it else it) } }
+    }
+
+    /** Pair(answer, null) on success; Pair(null, reason) when Gemini can't be used (the caller then falls back to the phone model). */
+    private suspend fun askGemini(t: PlayableTrack, text: String, extra: String?): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        val model = geminiModel
+        val ask = "Song: \"${t.title}\" by ${t.artist}\nLyrics:\n${text.take(6000)}\n" +
+            (extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n${it.take(1500)}\n" } ?: "") +
+            "\nIn two short paragraphs of plain English, say what this song is about and what its tone is. " +
+            "If the lyrics are in another language, explain slang and cultural references. " +
+            "Say clearly whether it is serious or humour, parody or shock-value. Don't quote the lyrics beyond a few words, don't invent facts, and say so if you can't tell."
+        val body = org.json.JSONObject().put("contents", org.json.JSONArray().put(
+            org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", ask)))
+        )).toString()
+        try {
+            val req = okhttp3.Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+                .header("x-goog-api-key", geminiKey)
+                .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
+                .build()
+            http.newBuilder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+                if (!r.isSuccessful) return@withContext null to when (r.code) {
+                    400, 401, 403 -> "Gemini turned the key down. Check it in Settings \u2192 Lyrics."
+                    404 -> "Gemini doesn\u2019t know the model \u201c$model\u201d. Change the model name in Settings \u2192 Lyrics."
+                    429 -> "Gemini\u2019s free limit is used up for now. Try again later."
+                    else -> "Gemini answered ${r.code}."
+                }
+                val parts = org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("candidates")
+                    ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                val answer = (0 until (parts?.length() ?: 0)).joinToString("") { parts!!.getJSONObject(it).optString("text") }.trim()
+                if (answer.isBlank()) null to "Gemini gave no answer (it may have refused this song)." else answer to null
+            }
+        } catch (e: java.io.IOException) {
+            null to "No connection to Gemini."
+        } catch (e: org.json.JSONException) {
+            null to "Gemini\u2019s answer couldn\u2019t be read."
+        }
+    }
+
+    private suspend fun onDevice(t: PlayableTrack, original: String, extra: String?): String? {
+        val text = forSmallModel(t, original)
+        return lock.withLock {
             // A cut-off or non-model file crashes the native loader instead of throwing, so look before loading.
             if (!looksLikeModel()) { _error.value = "The model file is damaged. Delete it and download it again."; return@withLock null }
             val llm = engine ?: runCatching {
@@ -234,7 +304,7 @@ class LyricMeaning @Inject constructor(
                 ?.replace("<|im_end|>", "")?.replace("<end_of_turn>", "")?.replace("\\n", "\n")?.trim()
             // Free the model's memory right away: leaving ~1 GB resident gets the app killed in the background.
             closeEngine()
-            out?.takeIf { it.isNotBlank() }?.also { runCatching { answerFile(t).writeText(it) } }
+            out
         }
     }
 
@@ -262,6 +332,9 @@ class LyricMeaning @Inject constructor(
 
     companion object {
         const val WORK_NAME = "lyric-model-download"
+        /** Google renames these often; the name is editable in Settings. */
+        const val DEFAULT_GEMINI = "gemini-3.6-flash"
+        private const val GEMINI_MARK = "\u00A7gemini\n"
         fun get(c: Context): LyricMeaning = dagger.hilt.android.EntryPointAccessors.fromApplication(c.applicationContext, Entry::class.java).meaning()
         const val DEFAULT_URL = "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
     }

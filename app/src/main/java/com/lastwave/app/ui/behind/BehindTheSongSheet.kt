@@ -205,8 +205,10 @@ internal fun LyricInsightCard(
 ) {
     val enabled by meaning.enabled.collectAsStateWithLifecycle()
     val installed by meaning.installed.collectAsStateWithLifecycle()
-    if (!enabled || !installed) return
+    val hasGemini by meaning.hasGemini.collectAsStateWithLifecycle()
+    if (!(enabled && installed) && !hasGemini) return
     var answer by remember(track.title, track.artist) { mutableStateOf(meaning.saved(track)) }
+    var viaGemini by remember(track.title, track.artist) { mutableStateOf(meaning.savedViaGemini(track)) }
     var busy by remember(track.title, track.artist) { mutableStateOf(false) }
     var note by remember(track.title, track.artist) { mutableStateOf<String?>(null) }
     val error by meaning.error.collectAsStateWithLifecycle()
@@ -218,7 +220,7 @@ internal fun LyricInsightCard(
             if (text == null) note = "No lyrics found for this song."
             else {
                 val others = behind?.let { b -> listOfNotNull(b.story?.text) + b.annotations.take(3).map { it.text } }?.joinToString(" ")
-                meaning.explain(track, text, others)?.let { answer = it }
+                meaning.explain(track, text, others)?.let { answer = it; viaGemini = meaning.lastViaGemini }
             }
             busy = false
         }
@@ -231,12 +233,12 @@ internal fun LyricInsightCard(
             busy -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Reading the lyrics. This can take up to a minute.", style = MaterialTheme.typography.bodySmall)
+                Text(if (hasGemini) "Reading the lyrics\u2026" else "Reading the lyrics. This can take up to a minute.", style = MaterialTheme.typography.bodySmall)
             }
             a != null -> {
                 Text(a, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(6.dp))
-                Text("Written on this phone by a small model. It can be wrong, especially for songs that aren\u2019t in English.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (viaGemini) "Written by Gemini. It can still be wrong about slang and in-jokes." else "Written on this phone by a small model. It can be wrong, especially for songs that aren\u2019t in English.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.material3.TextButton(onClick = { run() }) { Text("Try again") }
             }
             else -> androidx.compose.material3.TextButton(onClick = { run() }) { Text("Explain this song") }
