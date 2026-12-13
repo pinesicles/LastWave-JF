@@ -237,7 +237,9 @@ class LyricMeaning @Inject constructor(
         val geminiError = g.second
         lastViaGemini = online != null
         val out = online ?: if (_enabled.value && _installed.value) onDevice(t, text, extra) else null
-        if (out == null && _error.value == null) _error.value = geminiError ?: "Couldn\u2019t explain this one."
+        // Never hide why Gemini failed just because the phone model answered instead.
+        if (online == null && geminiError != null) _error.value = if (out != null) "$geminiError Showing the phone model\u2019s answer instead." else geminiError
+        else if (out == null && _error.value == null) _error.value = "Couldn\u2019t explain this one."
         out?.takeIf { it.isNotBlank() }?.also { runCatching { answerFile(t).writeText(if (online != null) GEMINI_MARK + it else it) } }
     }
 
@@ -259,11 +261,16 @@ class LyricMeaning @Inject constructor(
                 .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
                 .build()
             http.newBuilder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return@withContext null to when (r.code) {
-                    400, 401, 403 -> "Gemini turned the key down. Check it in Settings \u2192 Lyrics."
-                    404 -> "Gemini doesn\u2019t know the model \u201c$model\u201d. Change the model name in Settings \u2192 Lyrics."
-                    429 -> "Gemini\u2019s free limit is used up for now. Try again later."
-                    else -> "Gemini answered ${r.code}."
+                if (!r.isSuccessful) {
+                    // Google's own explanation is the useful part (wrong key, unknown model, "limit 0" on a model that isn't free).
+                    val why = runCatching { org.json.JSONObject(r.body?.string().orEmpty()).getJSONObject("error").getString("message") }.getOrNull()?.take(200)
+                    val short = when (r.code) {
+                        400, 401, 403 -> "Gemini turned the key down."
+                        404 -> "Gemini doesn\u2019t know the model \u201c$model\u201d."
+                        429 -> "Gemini\u2019s free limit for \u201c$model\u201d is used up (or 0)."
+                        else -> "Gemini answered ${r.code}."
+                    }
+                    return@withContext null to (short + (why?.let { " \u201c$it\u201d" } ?: ""))
                 }
                 val parts = org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("candidates")
                     ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
