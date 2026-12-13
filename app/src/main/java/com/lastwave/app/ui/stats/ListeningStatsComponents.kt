@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.stats
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -385,6 +386,7 @@ fun RankedCategoryRow(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -480,6 +482,7 @@ fun RankedTrackCard(
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -488,6 +491,7 @@ fun RankedTrackCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                 }
                 Spacer(Modifier.width(8.dp))

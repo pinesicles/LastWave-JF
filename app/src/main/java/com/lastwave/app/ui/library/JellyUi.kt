@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.library
 
+import com.lastwave.app.ui.common.scrollIfLong
 import com.lastwave.app.ui.common.TrackMiniTrayData
 import com.lastwave.app.data.jellyfin.jellyfinItemIdOrNull
 import com.lastwave.app.ui.common.TrackMiniTraySheet
@@ -215,6 +216,7 @@ internal fun JellyTrackRow(
                         color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                     Spacer(Modifier.height(2.dp))
                     val album = track.album?.takeIf { it.isNotBlank() && !it.equals(track.title, true) }
@@ -224,6 +226,7 @@ internal fun JellyTrackRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                 }
                 Spacer(Modifier.width(6.dp))

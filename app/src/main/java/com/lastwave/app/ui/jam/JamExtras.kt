@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.jam
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -285,6 +286,7 @@ fun JamUpNext(
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                 }
             }

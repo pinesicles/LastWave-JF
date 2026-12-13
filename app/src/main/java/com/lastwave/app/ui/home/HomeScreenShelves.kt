@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.home
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.ui.graphics.Brush
@@ -397,6 +398,7 @@ internal fun HomeNowPlayingBanner(
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                 }
             }

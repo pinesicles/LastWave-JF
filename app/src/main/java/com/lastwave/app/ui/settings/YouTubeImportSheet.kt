@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.settings
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -332,6 +333,7 @@ fun YouTubeImportSheet(
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.scrollIfLong(),
                                 )
                                 Text(
                                     track.artist,
@@ -339,6 +341,7 @@ fun YouTubeImportSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.scrollIfLong(),
                                 )
                             }
                         }

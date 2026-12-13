@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
@@ -689,6 +690,7 @@ internal fun QueuePanel(
                                             overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                            modifier = Modifier.scrollIfLong(),
                                         )
                                         Text(
                                             item.artist,
@@ -697,6 +699,7 @@ internal fun QueuePanel(
                                             else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.scrollIfLong(),
                                         )
                                     }
                                     IconButton(

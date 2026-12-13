@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.scrollIfLong
 import com.lastwave.app.data.local.SeekbarStyle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -524,7 +525,7 @@ fun ModernLyricsPanel(
                                                     letterSpacing = 0.6.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                 ),
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp).scrollIfLong(),
                                             )
                                         }
                                     }

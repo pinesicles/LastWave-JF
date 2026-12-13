@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.scrollIfLong
 import com.lastwave.app.R
 
 import com.lastwave.app.data.local.NowPlayingDesign
@@ -1531,6 +1532,7 @@ internal fun FullPlayer(
                                     color = if (isThemeLight) Color(0xFF444448) else Color.White.copy(alpha = 0.70f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.scrollIfLong(),
                                 )
                             }
                             Row(

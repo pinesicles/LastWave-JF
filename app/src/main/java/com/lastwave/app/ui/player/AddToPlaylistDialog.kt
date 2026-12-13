@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.scrollIfLong
 import com.lastwave.app.R
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -687,6 +688,7 @@ internal fun AddToPlaylistDialog(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                     Text(
                         track.artist,
@@ -694,6 +696,7 @@ internal fun AddToPlaylistDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                 }
             }
@@ -950,6 +953,7 @@ private fun AddToOfflinePlaylistDialog(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                     Text(
                         track.artist,
@@ -957,6 +961,7 @@ private fun AddToOfflinePlaylistDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                 }
             }

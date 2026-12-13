@@ -861,7 +861,9 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                                 Spacer(Modifier.height(2.dp))
                                 Text(t.artist, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.scrollIfLong(),
+                                )
                             }
                         }
                     }

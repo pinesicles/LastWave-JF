@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.library
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -308,13 +309,14 @@ private fun ManualSearchPanel(
             else -> LazyColumn(Modifier.weight(1f)) {
                 items(results, key = { it.internalTrackId ?: it.title }) { t ->
                     Column(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 10.dp)) {
-                        Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.scrollIfLong())
                         Text(
                             listOfNotNull(t.artist, t.album).joinToString(" \u2022 "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.scrollIfLong(),
                         )
                     }
                 }

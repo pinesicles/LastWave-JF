@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.settings
 
+import com.lastwave.app.ui.common.scrollIfLong
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -856,6 +857,7 @@ private fun PlaylistPreviewModal(
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.scrollIfLong(),
                             )
                             Text(
                                 track.artist,
@@ -863,6 +865,7 @@ private fun PlaylistPreviewModal(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.scrollIfLong(),
                             )
                         }
                     }

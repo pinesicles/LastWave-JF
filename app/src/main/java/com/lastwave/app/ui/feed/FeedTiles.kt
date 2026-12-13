@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.feed
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.activity.compose.BackHandler
 import com.lastwave.app.playback.toPlayableTrack
 import androidx.compose.material.icons.rounded.Download
@@ -834,7 +835,7 @@ internal fun QuickPicksRows(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(start = 2.dp),
+                                    modifier = Modifier.padding(start = 2.dp).scrollIfLong(),
                                 )
                                 Text(
                                     ArtistHelper.primaryArtist(track.artist),
@@ -842,7 +843,7 @@ internal fun QuickPicksRows(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = 2.dp),
+                                    modifier = Modifier.padding(start = 2.dp).scrollIfLong(),
                                 )
                             }
                             IconButton(

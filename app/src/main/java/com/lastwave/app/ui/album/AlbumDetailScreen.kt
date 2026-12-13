@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.album
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -746,6 +747,7 @@ private fun AlbumCard(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.scrollIfLong(),
             )
             Text(
                 text = item.type ?: "Album",

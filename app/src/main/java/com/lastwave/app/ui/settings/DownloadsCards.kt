@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.settings
 
+import com.lastwave.app.ui.common.scrollIfLong
 import com.lastwave.app.ui.common.PredictiveBackScreen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -271,7 +272,7 @@ internal fun DownloadedTrackCard(
                         color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false).scrollIfLong(),
                     )
                     Spacer(Modifier.width(6.dp))
                     Surface(
@@ -316,7 +317,7 @@ internal fun DownloadedTrackCard(
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { onSelectArtist() },
+                        modifier = Modifier.clickable { onSelectArtist() }.scrollIfLong(),
                     )
                     if (track.album.isNotBlank() && !track.album.equals(track.title, ignoreCase = true)) {
                         Text(
@@ -330,7 +331,7 @@ internal fun DownloadedTrackCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { onSelectAlbum() },
+                            modifier = Modifier.clickable { onSelectAlbum() }.scrollIfLong(),
                         )
                     }
                 }

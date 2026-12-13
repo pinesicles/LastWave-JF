@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.lyricsonly
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -98,8 +99,8 @@ fun LyricsOnlyHost() {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { JwLyricsOnly.request = null }) { Icon(Icons.Filled.Close, "Close") }
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                    Text(track.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.scrollIfLong())
+                    Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.scrollIfLong())
                 }
                 TextButton(onClick = { player.playQueue(listOf(track), sourceLabel = "Lyrics"); JwLyricsOnly.request = null }) {
                     Icon(Icons.Filled.PlayArrow, null)

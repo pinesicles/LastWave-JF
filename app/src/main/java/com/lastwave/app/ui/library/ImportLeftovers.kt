@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.library
 
+import com.lastwave.app.ui.common.scrollIfLong
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -185,7 +186,7 @@ internal fun ImportLeftoversDialog(playlistId: String, onClose: () -> Unit) {
                     items(left) { t ->
                         Text(
                             "${t.title} — ${t.artist}", maxLines = 1,
-                            modifier = Modifier.fillMaxWidth().clickable { vm.picking.value = t }.padding(vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { vm.picking.value = t }.padding(vertical = 10.dp).scrollIfLong(),
                         )
                     }
                 }

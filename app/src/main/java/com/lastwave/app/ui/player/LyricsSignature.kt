@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.scrollIfLong
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -270,7 +271,7 @@ internal fun LyricsSignatureCard(
                 color = playerForeground.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.signatureShared("artist"),
+                modifier = Modifier.signatureShared("artist").scrollIfLong(),
             )
         }
         Spacer(Modifier.height(22.dp))

@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.artist
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -1329,6 +1330,7 @@ private fun ArtistAlbumCard(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.scrollIfLong(),
             )
             Text(
                 text = when (item.type) {

@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.companion
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -212,8 +213,8 @@ internal fun CompanionScreen(
                 }
                 itemsIndexed(queue.subList(queueStart, queue.size)) { offset, track ->
                     ListItem(
-                        headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.scrollIfLong()) },
+                        supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.scrollIfLong()) },
                         modifier = Modifier.clickable(enabled = canControl) {
                             viewModel.command("select") {
                                 put("index", queueStart + offset)
@@ -256,8 +257,8 @@ internal fun CompanionScreen(
                 }
                 items(if (query.trim() == submitted) ui.results else emptyList()) { track ->
                     ListItem(
-                        headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.scrollIfLong()) },
+                        supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.scrollIfLong()) },
                         trailingContent = {
                             track.id?.let { id ->
                                 TextButton(

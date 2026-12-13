@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.connect
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -109,7 +110,7 @@ private fun PlayingOnBar(t: RemoteSession, bottomPadding: Dp, modifier: Modifier
                     modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
                 ) else Icon(Icons.Filled.Devices, null, Modifier.size(44.dp).padding(8.dp), tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text(t.title ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text(t.title ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.scrollIfLong())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Devices, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(4.dp))
@@ -117,6 +118,7 @@ private fun PlayingOnBar(t: RemoteSession, bottomPadding: Dp, modifier: Modifier
                             "Playing on ${t.name}" + (t.artist?.let { " · $it" } ?: ""),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.scrollIfLong(),
                         )
                     }
                 }

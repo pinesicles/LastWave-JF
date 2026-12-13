@@ -45,3 +45,6 @@ fun rememberAmbientFloat(
 // 0 iterations stops it and returns the text to its start.
 fun Modifier.playingMarquee(isPlaying: Boolean): Modifier =
     basicMarquee(iterations = if (isPlaying) 3 else 0)
+
+/** Titles and artists too long for their row scroll sideways a few times, with a pause, then rest (same cost reasoning as above). */
+fun Modifier.scrollIfLong(): Modifier = basicMarquee(iterations = 3, initialDelayMillis = 1200, repeatDelayMillis = 2000)

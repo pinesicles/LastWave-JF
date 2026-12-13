@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.player.oldlyrics
 
+import com.lastwave.app.ui.common.scrollIfLong
 import com.lastwave.app.ui.player.LyricsUiState
 import com.lastwave.app.ui.player.LyricsSignature
 import com.lastwave.app.ui.player.SignatureMode
@@ -207,7 +208,7 @@ internal fun LyricsSignatureCard(
                 color = Color.White.copy(alpha = 0.72f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.signatureShared("artist"),
+                modifier = Modifier.signatureShared("artist").scrollIfLong(),
             )
         }
         Spacer(Modifier.height(22.dp))

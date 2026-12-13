@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.library
 
+import com.lastwave.app.ui.common.scrollIfLong
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -111,7 +112,7 @@ internal fun OnlineArtistProfile(name: String, onOpenAlbum: (JfItem) -> Unit) {
                     CoverImage(url = t.cover, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(44.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.scrollIfLong())
                         t.album?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }

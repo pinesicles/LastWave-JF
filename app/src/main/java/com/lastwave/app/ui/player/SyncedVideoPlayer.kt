@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.scrollIfLong
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
@@ -1385,6 +1386,7 @@ fun FullscreenLandscapeVideoStage(
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                     Text(
                         text = track.artist,
@@ -1392,6 +1394,7 @@ fun FullscreenLandscapeVideoStage(
                         color = Color.White.copy(alpha = 0.75f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.scrollIfLong(),
                     )
                 }
 

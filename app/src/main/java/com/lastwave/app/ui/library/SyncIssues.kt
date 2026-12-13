@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.library
 
+import com.lastwave.app.ui.common.scrollIfLong
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,11 +86,12 @@ private fun SyncIssuesDialog(mirror: LikeMirror, failures: List<SyncFailure>, on
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(failures, key = { it.key }) { f ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                            Text(f.track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                            Text(f.track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.scrollIfLong())
                             Text(
                                 "${f.track.artist} • not found on ${f.node.label}",
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.scrollIfLong(),
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                 if (f.node == LikeNode.JELLYFIN || f.node == LikeNode.SPOTIFY) {

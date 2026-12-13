@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.scrollIfLong
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
@@ -476,6 +477,7 @@ fun SyncedVideoPlayerDialog(
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.scrollIfLong(),
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -484,7 +486,7 @@ fun SyncedVideoPlayerDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                        modifier = Modifier.weight(1f, fill = false).scrollIfLong(),
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     // Quality Badge Button
@@ -750,6 +752,7 @@ fun SyncedVideoPlayerDialog(
                                             color = Color.White,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.scrollIfLong(),
                                         )
                                         Text(
                                             text = track.artist,
@@ -757,6 +760,7 @@ fun SyncedVideoPlayerDialog(
                                             color = Color.White.copy(alpha = 0.75f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.scrollIfLong(),
                                         )
                                     }
                                     Row(
