@@ -42,3 +42,25 @@ fun rememberCoverColors(url: String?, fallback: List<Color>): List<Color> {
 
 @Suppress("unused")
 private fun Color.argb() = toArgb()
+
+/** A bright, saturated colour from the cover for text drawn over it (the clock); [fallback] until it loads. */
+@Composable
+fun rememberCoverAccent(url: String?, fallback: Color = Color.White): Color {
+    val context = LocalContext.current
+    var accent by remember(url) { mutableStateOf(fallback) }
+    LaunchedEffect(url) {
+        if (url.isNullOrBlank()) return@LaunchedEffect
+        val result = context.imageLoader.execute(
+            ImageRequest.Builder(context).data(url).size(96).allowHardware(false).build(),
+        ) as? SuccessResult ?: return@LaunchedEffect
+        val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val p = Palette.from(bitmap).maximumColorCount(12).generate()
+        val rgb = (p.lightVibrantSwatch ?: p.vibrantSwatch ?: p.lightMutedSwatch ?: p.dominantSwatch)?.rgb ?: return@LaunchedEffect
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(rgb, hsl)
+        hsl[1] = hsl[1].coerceAtLeast(0.55f)
+        hsl[2] = hsl[2].coerceIn(0.72f, 0.86f)
+        accent = Color(ColorUtils.HSLToColor(hsl))
+    }
+    return accent
+}

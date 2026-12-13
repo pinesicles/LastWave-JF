@@ -46,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.material3.*
@@ -84,6 +85,7 @@ fun NowPlayingScreen(
     var volume by remember(state.volumeFraction) { mutableFloatStateOf(state.volumeFraction) }
     var showVolume by remember { mutableStateOf(false) }
     var seeking by remember { mutableStateOf(false) }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = 1) { 2 }
     val fade = Modifier.then(if (seeking) Modifier.blur(10.dp).alpha(0.35f) else Modifier)
     LaunchedEffect(showVolume, volume) { if (showVolume) { delay(1500); showVolume = false } }
     val active = connected || outputOnWatch
@@ -117,7 +119,9 @@ fun NowPlayingScreen(
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.42f), Color.Black.copy(0.08f), Color.Black.copy(0.5f)))))
         ScreenScaffold(scrollState = list) { padding ->
-            LazyColumn(
+            // Two screens that flick between each other: the cover with a clock above, the controls below.
+            VerticalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+            if (page == 0) CoverClockPage(state.artworkUrl) else LazyColumn(
                 state = list,
                 contentPadding = PaddingValues(0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -212,6 +216,7 @@ fun NowPlayingScreen(
                     )
                 }
                 item { Spacer(Modifier.height(40.dp)) }
+            }
             }
         }
     }

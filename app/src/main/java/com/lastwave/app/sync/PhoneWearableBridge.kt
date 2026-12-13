@@ -223,6 +223,14 @@ class PhoneWearableBridge @Inject constructor(
         playlists
     }
 
+    private val shelfPrefs by lazy { context.getSharedPreferences("wear_jelly_shelves", Context.MODE_PRIVATE) }
+    private fun saveShelfCache(list: List<WearPlaylistItem>) {
+        runCatching { shelfPrefs.edit().putString("shelves", json.encodeToString(WearPlaylistsPayload(list))).apply() }
+    }
+    private fun loadShelfCache(): List<WearPlaylistItem> = runCatching {
+        shelfPrefs.getString("shelves", null)?.let { json.decodeFromString<WearPlaylistsPayload>(it).playlists }
+    }.getOrNull().orEmpty()
+
     /** Radio, DJ, liked songs, your server playlists and favourite albums. Empty when not signed in to Jellyfin. */
     private suspend fun jellyfinWatchPlaylists(localTitles: List<String>): List<WearPlaylistItem> {
         val jelly = jellyProvider.get()
@@ -234,19 +242,27 @@ class PhoneWearableBridge @Inject constructor(
         )
         // Playlists you made on the phone are already listed; the same ones on the server would only repeat them.
         val have = localTitles.map { it.trim().lowercase() }.toSet()
-        runCatching { jelly.playlists().items }.getOrDefault(emptyList())
+        val playlistsResult = runCatching { jelly.playlists().items }
+        val albumsResult = runCatching { jelly.favoriteAlbums(20) }
+        // No internet (or the server is out of reach): keep the last shelves the watch got, so it still has them over Bluetooth.
+        if (playlistsResult.isFailure && albumsResult.isFailure) {
+            val cached = loadShelfCache()
+            if (cached.isNotEmpty()) return cached.filter { it.title.trim().lowercase() !in have || it.isRadio || it.id == WearShelves.LIKED }
+        }
+        playlistsResult.getOrDefault(emptyList())
             .filter { (it.name ?: "").trim().lowercase() !in have }
             .forEach { p ->
                 out += WearPlaylistItem(id = WearShelves.PLAYLIST_PREFIX + p.id, title = (p.name ?: "Playlist").take(200),
                     artworkUrl = runCatching { jelly.coverUrl(s, p, 96) }.getOrNull(), trackCount = p.childCount ?: 0,
                     contentVersion = p.childCount ?: 0, source = "Jellyfin")
             }
-        runCatching { jelly.favoriteAlbums(20) }.getOrDefault(emptyList()).forEach { a ->
+        albumsResult.getOrDefault(emptyList()).forEach { a ->
             out += WearPlaylistItem(id = WearShelves.ALBUM_PREFIX + a.id, title = (a.name ?: "Album").take(200),
                 subtitle = (a.albumArtist ?: a.artists.firstOrNull()).orEmpty(),
                 artworkUrl = runCatching { jelly.coverUrl(s, a, 96) }.getOrNull(), trackCount = a.childCount ?: 0,
                 contentVersion = a.childCount ?: 0, source = "Jellyfin")
         }
+        if (playlistsResult.isSuccess || albumsResult.isSuccess) saveShelfCache(out)
         return out
     }
 

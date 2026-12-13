@@ -52,6 +52,8 @@ fun WearAppRoot(app: WearApp) {
     val lyricsTried = androidx.compose.runtime.remember { mutableSetOf<String>() }
     fun requestLyrics(position: Long) {
         val songId = state.songId ?: return
+        // Lyrics seen before are kept on the watch, so they show with no phone and no internet.
+        app.repository.storedLyrics(songId)?.let { if (app.repository.lyricsCache.value[songId] == null) app.repository.updateLyrics(it) }
         scope.launch {
             val askPhone = connected && !outputOnWatch && !controlling
             if (askPhone) {
@@ -62,6 +64,7 @@ fun WearAppRoot(app: WearApp) {
             val useful = cached != null && (cached.lines.isNotEmpty() || !cached.plainLyrics.isNullOrBlank() || cached.isInstrumental)
             if (useful || !lyricsTried.add(songId)) return@launch
             if (askPhone) kotlinx.coroutines.delay(3500)
+            if (!com.lastwave.wear.data.isOnline(app)) return@launch
             val now = app.repository.lyricsCache.value[songId]
             if (now != null && (now.lines.isNotEmpty() || !now.plainLyrics.isNullOrBlank() || now.isInstrumental)) return@launch
             app.webLyrics.fetch(songId, state.title, state.artist, state.album.ifBlank { null },

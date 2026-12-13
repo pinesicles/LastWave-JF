@@ -152,7 +152,26 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
 
     override fun updateLyrics(payload: WearLyricsPayload) {
         if (payload.songId == _activePlaybackState.value.songId) _lyricsCache.value = mapOf(payload.songId to payload)
+        saveLyrics(payload)
     }
+
+    // Complete lyrics are kept on the watch (the last 25 songs) so they are there again with no phone and no internet.
+    private val lyricsPrefs = context.getSharedPreferences("wear_lyrics_store", Context.MODE_PRIVATE)
+
+    private fun saveLyrics(p: WearLyricsPayload) {
+        val complete = p.isInstrumental || !p.isSynced || p.totalLines <= p.lines.size
+        if (!complete || (p.lines.isEmpty() && p.plainLyrics.isNullOrBlank() && !p.isInstrumental)) return
+        runCatching {
+            val order = (lyricsPrefs.getString("order", "") ?: "").split('\n').filter { it.isNotBlank() && it != p.songId } + p.songId
+            val edit = lyricsPrefs.edit().putString("l_" + p.songId, json.encodeToString(p))
+            order.dropLast(25).forEach { edit.remove("l_$it") }
+            edit.putString("order", order.takeLast(25).joinToString("\n")).apply()
+        }
+    }
+
+    /** Lyrics kept from an earlier play, if any. */
+    fun storedLyrics(songId: String): WearLyricsPayload? =
+        runCatching { lyricsPrefs.getString("l_$songId", null)?.let { json.decodeFromString<WearLyricsPayload>(it) } }.getOrNull()
 
     @Synchronized
     fun registerArtwork(source: String, local: String) {

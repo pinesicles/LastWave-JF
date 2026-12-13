@@ -49,6 +49,7 @@ class WearConnect(
     private val client: OkHttpClient,
     private val session: () -> WearJellyfinSession?,
     private val scope: CoroutineScope,
+    private val appContext: android.content.Context,
 ) {
     private val _sessions = MutableStateFlow<List<WearRemote>>(emptyList())
     val sessions: StateFlow<List<WearRemote>> = _sessions.asStateFlow()
@@ -104,6 +105,7 @@ class WearConnect(
 
     suspend fun refresh() {
         val s = session() ?: run { _error.value = "Sign in on your phone first"; return }
+        if (!isOnline(appContext)) { _error.value = "No internet. Playback from your phone still works over Bluetooth"; return }
         _loading.value = true
         try {
             val body = withContext(Dispatchers.IO) { get(s, "Sessions", mapOf("controllableByUserId" to s.userId)) }
