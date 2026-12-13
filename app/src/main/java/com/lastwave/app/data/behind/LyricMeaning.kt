@@ -246,6 +246,7 @@ class LyricMeaning @Inject constructor(
     /** Pair(answer, null) on success; Pair(null, reason) when Gemini can't be used (the caller then falls back to the phone model). */
     private suspend fun askGemini(t: PlayableTrack, text: String, extra: String?): Pair<String?, String?> = withContext(Dispatchers.IO) {
         val model = geminiModel
+        val started = android.os.SystemClock.elapsedRealtime()
         val ask = "Song: \"${t.title}\" by ${t.artist}\nLyrics:\n${text.take(6000)}\n" +
             (extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n${it.take(1500)}\n" } ?: "") +
             "\nIn two short paragraphs of plain English, say what this song is about and what its tone is. " +
@@ -284,7 +285,8 @@ class LyricMeaning @Inject constructor(
                 if (answer.isBlank()) null to "Gemini gave no answer (it may have refused this song)." else answer to null
             }
         } catch (e: java.io.IOException) {
-            null to (if (e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException) "Gemini took too long to answer."
+            val secs = (android.os.SystemClock.elapsedRealtime() - started) / 1000
+            null to (if (e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException) "Gemini took too long to answer (gave up after ${secs}s: ${e.message?.take(60)})."
             else "Couldn\u2019t reach Gemini (${e.javaClass.simpleName}: ${e.message?.take(120)}).")
         } catch (e: org.json.JSONException) {
             null to "Gemini\u2019s answer couldn\u2019t be read."
