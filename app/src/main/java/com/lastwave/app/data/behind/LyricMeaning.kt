@@ -281,7 +281,7 @@ class LyricMeaning @Inject constructor(
                 }
                 val parts = org.json.JSONObject(r.body?.string().orEmpty()).optJSONArray("candidates")
                     ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                val answer = (0 until (parts?.length() ?: 0)).joinToString("") { parts!!.getJSONObject(it).optString("text") }.trim()
+                val answer = (0 until (parts?.length() ?: 0)).joinToString("") { parts!!.getJSONObject(it).optString("text") }.replace(Regex("\\*+"), "").trim()
                 if (answer.isBlank()) null to "Gemini gave no answer (it may have refused this song)." else answer to null
             }
         } catch (e: java.io.IOException) {
