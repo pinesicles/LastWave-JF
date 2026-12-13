@@ -183,7 +183,10 @@ class LyricMeaning @Inject constructor(
             )
         }.getOrNull() as? LyricsResult.Success ?: return null
         if (r.isInstrumental) return null
+        // Choruses repeat; read each line once so the verses fit the model's small window.
         val lines = r.lines.ifEmpty { r.plainLyrics.orEmpty().lines().map { com.lastwave.app.data.lyrics.LyricLine(timeMs = 0L, text = it) } }
+            .filter { it.text.isNotBlank() && !it.text.trim().startsWith("[") }
+            .distinctBy { it.text.trim().lowercase() }
         val original = lines.joinToString("\n") { it.text }.takeIf { it.isNotBlank() }
             ?: return r.plainLyrics?.takeIf { it.isNotBlank() }
         // A 0.5B model can't read Russian, Japanese and the like, so give it the English translation the lyrics screen already makes.
@@ -219,8 +222,10 @@ class LyricMeaning @Inject constructor(
             // Non-Latin text (Cyrillic, CJK) costs roughly a token per character, so budget by estimated tokens, not characters.
             val ctx = extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n" + fitTokens(it, 120) } ?: ""
             val ask = "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}\nLyrics:\n${fitTokens(text, 520)}\n$ctx\n\n" +
-                "Write 2 or 3 plain sentences on what this song is about and its mood. Use only what the lyrics say. " +
-                "Don't make up facts, names or events. If you can't tell, say the meaning is unclear."
+                "In 3 or 4 plain sentences say what the singer is doing in this song and what it is about. " +
+                "First decide whether it is serious or a joke: loud, exaggerated, crude brags and absurd images usually mean a joke or parody, not real events. " +
+                "Say that tone clearly. Use only what the lyrics say, never call something disturbing or dark unless the lyrics are plainly serious, " +
+                "and don't invent characters, fantasy worlds, names or events. If you can't tell, say the meaning is unclear."
             val gemma = modelUrl.contains("gemma", ignoreCase = true)
             val prompt = if (gemma) "<start_of_turn>user\n$ask<end_of_turn>\n<start_of_turn>model\n"
             else "<|im_start|>system\nYou explain what songs mean in plain, short English. You never invent facts.<|im_end|>\n<|im_start|>user\n$ask<|im_end|>\n<|im_start|>assistant\n"
