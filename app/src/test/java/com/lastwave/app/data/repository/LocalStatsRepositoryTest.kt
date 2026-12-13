@@ -135,7 +135,7 @@ class LocalStatsRepositoryTest {
             ListeningAlbumSummary("New Album", "Artist", 2),
         )
 
-        val result = LocalStatsRepository(songDao, historyDao).loadFast()
+        val result = LocalStatsRepository(songDao, historyDao, io.mockk.mockk(relaxed = true)).loadFast()
 
         assertThat(result.stats.scrobbles).isEqualTo(29L)
         assertThat(result.stats.trackCount).isEqualTo(26L)
@@ -155,7 +155,7 @@ class LocalStatsRepositoryTest {
             SongPlayStatsEntity(key, "Song", "Artist", artworkUrl = "cover"),
         )
 
-        val result = LocalStatsRepository(songDao, historyDao).loadStatsScreenData(50_000L)
+        val result = LocalStatsRepository(songDao, historyDao, io.mockk.mockk(relaxed = true)).loadStatsScreenData(50_000L)
 
         assertThat(result.history).containsExactly(recent)
         assertThat(result.artworkByTrackKey).containsExactly(key, "cover")
@@ -170,7 +170,7 @@ class LocalStatsRepositoryTest {
         val historyDao = mockk<ListeningHistoryDao>()
         coEvery { historyDao.getTimelineEvents(50_000L, "listenbrainz") } returns emptyList()
 
-        val result = LocalStatsRepository(songDao, historyDao).loadStatsScreenData(50_000L, "listenbrainz")
+        val result = LocalStatsRepository(songDao, historyDao, io.mockk.mockk(relaxed = true)).loadStatsScreenData(50_000L, "listenbrainz")
 
         assertThat(result.history).isEmpty()
         assertThat(result.artworkByTrackKey).isEmpty()
@@ -186,7 +186,7 @@ class LocalStatsRepositoryTest {
         )
         coEvery { historyDao.findByTrackKeys(listOf(key)) } returns listOf(event)
 
-        val (plays, lastPlayed) = LocalStatsRepository(songDao, historyDao).loadTrackStats("Song", "Artist")
+        val (plays, lastPlayed) = LocalStatsRepository(songDao, historyDao, io.mockk.mockk(relaxed = true)).loadTrackStats("Song", "Artist")
 
         assertThat(plays).isEqualTo(4)
         assertThat(lastPlayed).isEqualTo(55_000L)

@@ -101,7 +101,7 @@ class ListeningHistoryDaoTest {
             event().copy(eventId = "next", listenedAtMillis = 1_500_000L, durationMs = 240_000L),
         ))
 
-        val snapshot = LocalStatsRepository(songDao, historyDao).loadFast(historyLimit = 1)
+        val snapshot = LocalStatsRepository(songDao, historyDao, io.mockk.mockk(relaxed = true)).loadFast(historyLimit = 1)
 
         assertThat(snapshot.history).hasSize(1)
         assertThat(snapshot.stats.knownListeningSeconds).isEqualTo(420L)
