@@ -132,6 +132,7 @@ class LyricMeaning @Inject constructor(
             }
             closeEngine()
             modelFile.delete()
+            clearEngineCache()
             if (!part.renameTo(modelFile)) error("Couldn't save the model")
             _installed.value = true
             _progress.value = null
@@ -161,8 +162,14 @@ class LyricMeaning @Inject constructor(
         _progress.value = null
         closeEngine()
         modelFile.delete()
+        clearEngineCache()
         _installed.value = false
         File(dir, "answers").deleteRecursively()
+    }
+
+    /** The runtime keeps model.task.xnnpack_cache next to the model, built for that exact file; a different model loaded against it aborts the app. */
+    private fun clearEngineCache() {
+        dir.listFiles()?.filter { it.name.startsWith("model.task.") }?.forEach { it.delete() }
     }
 
     /** The song's plain lyrics, or null when none were found (or it's an instrumental). */
