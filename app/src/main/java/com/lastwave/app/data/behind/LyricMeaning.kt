@@ -189,6 +189,8 @@ class LyricMeaning @Inject constructor(
     /** [extra]: what others wrote about the song (Genius story, annotations), when available. */
     suspend fun explain(t: PlayableTrack, text: String, extra: String?): String? = withContext(Dispatchers.Default) {
         lock.withLock {
+            // A cut-off or non-model file crashes the native loader instead of throwing, so look before loading.
+            if (!looksLikeModel()) { _error.value = "The model file is damaged. Delete it and download it again."; return@withLock null }
             val llm = engine ?: runCatching {
                 LlmInference.createFromOptions(
                     context,
@@ -205,9 +207,16 @@ class LyricMeaning @Inject constructor(
             val out = runCatching { llm.generateResponse(prompt) }
                 .onFailure { _error.value = "The model failed: ${it.message}" }.getOrNull()
                 ?.replace("<|im_end|>", "")?.replace("<end_of_turn>", "")?.replace("\\n", "\n")?.trim()
+            // Free the model's memory right away: leaving ~1 GB resident gets the app killed in the background.
+            closeEngine()
             out?.takeIf { it.isNotBlank() }?.also { runCatching { answerFile(t).writeText(it) } }
         }
     }
+
+    /** .task models are zip archives; a real one is also hundreds of MB. */
+    private fun looksLikeModel(): Boolean = runCatching {
+        modelFile.length() > 50_000_000L && modelFile.inputStream().use { it.read() == 'P'.code && it.read() == 'K'.code }
+    }.getOrDefault(false)
 
     private fun closeEngine() {
         runCatching { engine?.close() }
