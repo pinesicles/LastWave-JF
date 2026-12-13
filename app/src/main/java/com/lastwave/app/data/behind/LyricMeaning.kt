@@ -197,8 +197,10 @@ class LyricMeaning @Inject constructor(
                     LlmInference.LlmInferenceOptions.builder().setModelPath(modelFile.absolutePath).setMaxTokens(1280).build(),
                 )
             }.onFailure { _error.value = "The model couldn't start: ${it.message}" }.getOrNull()?.also { engine = it } ?: return@withLock null
-            val ctx = extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n" + it.take(500) } ?: ""
-            val ask = "Song: \"${t.title}\" by ${t.artist}\nLyrics:\n${text.take(1500)}\n$ctx\n\n" +
+            // Prompt + answer must fit the model's 1280-token window or the native library aborts the whole app.
+            // Non-Latin text (Cyrillic, CJK) costs roughly a token per character, so budget by estimated tokens, not characters.
+            val ctx = extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n" + fitTokens(it, 120) } ?: ""
+            val ask = "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}\nLyrics:\n${fitTokens(text, 520)}\n$ctx\n\n" +
                 "Write 2 or 3 plain sentences on what this song is about and its mood. Use only what the lyrics say. " +
                 "Don't make up facts, names or events. If you can't tell, say the meaning is unclear."
             val gemma = modelUrl.contains("gemma", ignoreCase = true)
@@ -211,6 +213,16 @@ class LyricMeaning @Inject constructor(
             closeEngine()
             out?.takeIf { it.isNotBlank() }?.also { runCatching { answerFile(t).writeText(it) } }
         }
+    }
+
+    /** Cuts [s] to about [budget] tokens: ASCII counts 0.3 per character, anything else 1.0 (worst case). */
+    private fun fitTokens(s: String, budget: Int): String {
+        var used = 0.0
+        for ((i, ch) in s.withIndex()) {
+            used += if (ch.code < 128) 0.3 else 1.0
+            if (used > budget) return s.substring(0, i)
+        }
+        return s
     }
 
     /** A cut-off download crashes the native loader instead of throwing; real models are hundreds of MB. */
