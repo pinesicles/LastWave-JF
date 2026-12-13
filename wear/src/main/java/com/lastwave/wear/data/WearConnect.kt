@@ -121,7 +121,7 @@ class WearConnect(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            _error.value = "Couldn't reach the server"
+            _error.value = "Couldn't reach the server (${e.message ?: e.javaClass.simpleName})"
         } finally {
             _loading.value = false
         }
@@ -233,7 +233,7 @@ class WearConnect(
         withContext(Dispatchers.IO) {
             runCatching {
                 val req = Request.Builder().url("${s.serverUrl.trimEnd('/')}/Users/${s.userId}/FavoriteItems/$item")
-                    .header("X-Emby-Token", s.token)
+                    .header("Authorization", auth(s)).header("User-Agent", "JellyWave Wear")
                     .let { if (add) it.post("".toRequestBody()) else it.delete() }.build()
                 client.newCall(req).execute().close()
             }
@@ -245,18 +245,21 @@ class WearConnect(
         withContext(Dispatchers.IO) {
             try {
                 val url = "${s.serverUrl.trimEnd('/')}/$path".toHttpUrl().newBuilder().also { b -> query.forEach { (k, v) -> b.addQueryParameter(k, v) } }.build()
-                val req = Request.Builder().url(url).header("X-Emby-Token", s.token)
+                val req = Request.Builder().url(url).header("Authorization", auth(s)).header("User-Agent", "JellyWave Wear")
                     .post((json ?: "").toRequestBody("application/json".toMediaType())).build()
                 client.newCall(req).execute().use { if (!it.isSuccessful) _error.value = "That device didn't respond" }
             } catch (e: Exception) { _error.value = "That device didn't respond" }
         }
     }
 
+    private fun auth(s: WearJellyfinSession) =
+        "MediaBrowser Client=\"LastWave\", Device=\"Android\", DeviceId=\"${s.deviceId}\", Version=\"1.0\", Token=\"${s.token}\""
+
     private fun get(s: WearJellyfinSession, path: String, query: Map<String, String>): String {
         val url = "${s.serverUrl.trimEnd('/')}/$path".toHttpUrl().newBuilder().also { b -> query.forEach { (k, v) -> b.addQueryParameter(k, v) } }.build()
-        val req = Request.Builder().url(url).header("X-Emby-Token", s.token).build()
+        val req = Request.Builder().url(url).header("Authorization", auth(s)).header("User-Agent", "JellyWave Wear").build()
         client.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code} from ${s.serverUrl}")
             return r.body?.string().orEmpty()
         }
     }

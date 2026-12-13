@@ -45,8 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.material3.*
 import coil.compose.AsyncImage
@@ -76,7 +76,7 @@ fun NowPlayingScreen(
     onDevices: () -> Unit = {},
     onStopControl: () -> Unit = {},
 ) {
-    val list = rememberTransformingLazyColumnState()
+    val list = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     val focus = remember { FocusRequester() }
     val threshold = with(LocalDensity.current) { 24.dp.toPx() }
@@ -112,15 +112,15 @@ fun NowPlayingScreen(
                 model = ImageRequest.Builder(LocalContext.current).data(state.artworkUrl).size(160).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(8.dp),
+                modifier = Modifier.fillMaxSize().blur(4.dp),
             )
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.42f), Color.Black.copy(0.08f), Color.Black.copy(0.5f)))))
         ScreenScaffold(scrollState = list) { padding ->
-            TransformingLazyColumn(
+            LazyColumn(
                 state = list,
-                contentPadding = padding,
-                rotaryScrollableBehavior = null,
+                contentPadding = PaddingValues(0.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxSize().testTag("now-playing-list")
                     .requestFocusOnHierarchyActive().focusRequester(focus)
                     .onPreRotaryScrollEvent { event ->
@@ -139,7 +139,7 @@ fun NowPlayingScreen(
             ) {
                 // Page one: title and artist on top, play with its progress ring and previous/next in the middle, lyrics below.
                 item {
-                    Box(Modifier.fillMaxWidth().height(screenHeight)) {
+                    Box(Modifier.fillParentMaxSize()) {
                         Column(Modifier.align(Alignment.TopCenter).then(fade).padding(top = 26.dp, start = 30.dp, end = 30.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(state.title.ifBlank { "Nothing playing" }, style = MaterialTheme.typography.titleSmall, color = onSurface,
@@ -189,7 +189,7 @@ fun NowPlayingScreen(
                         }
                     }
                     item {
-                        GlassPill(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        GlassPill(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 4.dp)) {
                             TransportButton(Icons.Rounded.VolumeDown, "Volume down") {
                                 volume = (volume - 0.05f).coerceIn(0f, 1f); onAdjustVolume(-0.05f)
                             }
@@ -211,6 +211,7 @@ fun NowPlayingScreen(
                         onToggleOutput,
                     )
                 }
+                item { Spacer(Modifier.height(40.dp)) }
             }
         }
     }
@@ -281,7 +282,7 @@ private fun SideButton(icon: ImageVector, label: String, enabled: Boolean, onCli
 
 @Composable
 private fun ControlRow(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically, content = content)
 }
 

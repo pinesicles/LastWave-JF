@@ -47,7 +47,7 @@ fun GlassIconButton(icon: ImageVector, label: String, size: Int = 44, iconSize: 
 @Composable
 fun GlassAction(title: String, subtitle: String = "", onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().glass().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
+        Modifier.padding(horizontal = 26.dp, vertical = 2.dp).fillMaxWidth().glass().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
