@@ -20,7 +20,15 @@ import kotlinx.coroutines.launch
 fun WearAppRoot(app: WearApp) {
     val scope = rememberCoroutineScope()
     val nav = rememberSwipeDismissableNavController()
-    val state by app.repository.activePlaybackState.collectAsStateWithLifecycle()
+    val phoneOrWatchState by app.repository.activePlaybackState.collectAsStateWithLifecycle()
+    val remoteState by app.connect.state.collectAsStateWithLifecycle()
+    val remoteTarget by app.connect.target.collectAsStateWithLifecycle()
+    val devices by app.connect.sessions.collectAsStateWithLifecycle()
+    val devicesLoading by app.connect.loading.collectAsStateWithLifecycle()
+    val devicesError by app.connect.error.collectAsStateWithLifecycle()
+    // While another Jellyfin device is being controlled, Now Playing, lyrics and the controls all follow it.
+    val controlling = remoteTarget != null
+    val state = remoteState ?: phoneOrWatchState
     val connected by app.repository.isPhoneConnected.collectAsStateWithLifecycle()
     val outputOnWatch by app.repository.isOutputOnWatch.collectAsStateWithLifecycle()
     val queue by app.repository.activeQueue.collectAsStateWithLifecycle()
@@ -45,7 +53,7 @@ fun WearAppRoot(app: WearApp) {
     fun requestLyrics(position: Long) {
         val songId = state.songId ?: return
         scope.launch {
-            val askPhone = connected && !outputOnWatch
+            val askPhone = connected && !outputOnWatch && !controlling
             if (askPhone) {
                 app.syncClient.requestLyrics(songId, state.title, state.artist, state.album.ifBlank { null },
                     (state.durationMs / 1000).toInt().takeIf { it > 0 }, position)
@@ -62,6 +70,7 @@ fun WearAppRoot(app: WearApp) {
     }
 
     fun command(value: PlaybackCommand) {
+        if (controlling) { app.connect.command(value); return }
         if (!outputOnWatch) {
             scope.launch { app.syncClient.sendCommand(value) }
             return
@@ -123,17 +132,24 @@ fun WearAppRoot(app: WearApp) {
         SwipeDismissableNavHost(navController = nav, startDestination = "home") {
             composable("home") {
                 HomeScreen(connected, outputOnWatch, onRetry = retry, onNowPlaying = nowPlaying,
-                    onToggleOutput = ::toggleOutput, onPlaylists = { nav.navigate("playlists") },
+                    onToggleOutput = ::toggleOutput, onPlaylists = { nav.navigate("playlists") }, onDevices = { nav.navigate("devices") },
                     onQueue = { nav.navigate("queue") })
             }
             composable("playing") {
-                NowPlayingScreen(state, connected, outputOnWatch, onToggleOutput = ::toggleOutput, onRetry = retry,
+                NowPlayingScreen(state, connected || controlling, outputOnWatch && !controlling, onToggleOutput = ::toggleOutput, onRetry = retry,
                     onAction = { action -> command(PlaybackCommand(action, songId = state.songId)) },
                     onSeekTo = { position -> command(PlaybackCommand(PlaybackCommand.Action.SEEK, positionMs = position, songId = state.songId)) },
                     onAdjustVolume = ::adjustVolume,
                     onLyrics = { nav.navigate("lyrics") }, onQueue = { nav.navigate("queue") },
                     lyrics = lyrics[state.songId.orEmpty()], onRequestLyrics = ::requestLyrics,
-                    playbackError = if (outputOnWatch) playbackError else null)
+                    playbackError = if (outputOnWatch && !controlling) playbackError else null,
+                    remoteName = remoteTarget?.name, onDevices = { nav.navigate("devices") },
+                    onStopControl = { app.connect.stop() })
+            }
+            composable("devices") {
+                DevicesScreen(app.connect, devices, remoteTarget?.id, devicesLoading, devicesError,
+                    hasSession = app.repository.jellyfinSession != null,
+                    onControl = { d -> app.connect.control(d); nowPlaying() }, onStop = { app.connect.stop() })
             }
             composable("playlists") {
                 BrowseScreen(playlists, connected, retry, onOpenPlaylist = { playlist ->
@@ -185,11 +201,11 @@ fun WearAppRoot(app: WearApp) {
             }
             composable("lyrics") {
                 val songId = state.songId.orEmpty()
-                LyricsScreen(state, lyrics[songId], connected, onRetry = retry,
+                LyricsScreen(state, lyrics[songId], connected || controlling, onRetry = retry,
                     onRequestLyrics = ::requestLyrics,
                     onSeekTo = { position -> command(PlaybackCommand(PlaybackCommand.Action.SEEK,
                         positionMs = position, songId = state.songId)) },
-                    outputOnWatch = outputOnWatch,
+                    outputOnWatch = outputOnWatch && !controlling,
                 )
             }
         }

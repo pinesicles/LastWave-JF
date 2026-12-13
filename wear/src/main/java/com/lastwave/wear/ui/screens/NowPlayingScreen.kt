@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.lastwave.core.sync.WearLyricsPayload
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -29,6 +30,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -69,6 +72,9 @@ fun NowPlayingScreen(
     lyrics: WearLyricsPayload? = null,
     onRequestLyrics: (Long) -> Unit = {},
     playbackError: String? = null,
+    remoteName: String? = null,
+    onDevices: () -> Unit = {},
+    onStopControl: () -> Unit = {},
 ) {
     val list = rememberTransformingLazyColumnState()
     val haptic = LocalHapticFeedback.current
@@ -77,6 +83,8 @@ fun NowPlayingScreen(
     var rotary by remember { mutableFloatStateOf(0f) }
     var volume by remember(state.volumeFraction) { mutableFloatStateOf(state.volumeFraction) }
     var showVolume by remember { mutableStateOf(false) }
+    var seeking by remember { mutableStateOf(false) }
+    val fade = Modifier.then(if (seeking) Modifier.blur(10.dp).alpha(0.35f) else Modifier)
     LaunchedEffect(showVolume, volume) { if (showVolume) { delay(1500); showVolume = false } }
     val active = connected || outputOnWatch
     val position = playbackPosition(state, active)
@@ -101,13 +109,13 @@ fun NowPlayingScreen(
         // Blurred cover as the background. The image is tiny, so scaling it up already softens it; blur finishes the job.
         if (!state.artworkUrl.isNullOrBlank()) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(state.artworkUrl).size(96).crossfade(true).build(),
+                model = ImageRequest.Builder(LocalContext.current).data(state.artworkUrl).size(160).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(22.dp).alpha(0.9f),
+                modifier = Modifier.fillMaxSize().blur(8.dp),
             )
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.55f), Color.Black.copy(0.25f), Color.Black.copy(0.6f)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.42f), Color.Black.copy(0.08f), Color.Black.copy(0.5f)))))
         ScreenScaffold(scrollState = list) { padding ->
             TransformingLazyColumn(
                 state = list,
@@ -132,23 +140,25 @@ fun NowPlayingScreen(
                 // Page one: title and artist on top, play with its progress ring and previous/next in the middle, lyrics below.
                 item {
                     Box(Modifier.fillMaxWidth().height(screenHeight)) {
-                        Column(Modifier.align(Alignment.TopCenter).padding(top = 26.dp, start = 30.dp, end = 30.dp),
+                        Column(Modifier.align(Alignment.TopCenter).then(fade).padding(top = 26.dp, start = 30.dp, end = 30.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(state.title.ifBlank { "Nothing playing" }, style = MaterialTheme.typography.titleSmall, color = onSurface,
                                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                            Text(if (showVolume) "${if (outputOnWatch) "Watch" else "Phone"} volume ${(volume * 100).toInt()}%" else state.artist,
+                            Text(if (showVolume) "${if (remoteName != null) remoteName else if (outputOnWatch) "Watch" else "Phone"} volume ${(volume * 100).toInt()}%" else state.artist,
                                 style = MaterialTheme.typography.bodySmall, color = onSurface.copy(alpha = 0.78f),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         }
                         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SideButton(Icons.Rounded.SkipPrevious, "Previous", active && state.songId != null) { onAction(PlaybackCommand.Action.SKIP_PREVIOUS) }
-                            PlayRing(progress, state.isPlaying, state.isBuffering, active && state.songId != null, state.durationMs, onSeekTo) {
+                            Box(fade) { SideButton(Icons.Rounded.SkipPrevious, "Previous", active && state.songId != null) { onAction(PlaybackCommand.Action.SKIP_PREVIOUS) } }
+                            PlayRing(progress, state.isPlaying, state.isBuffering, active && state.songId != null, state.durationMs, onSeekTo, { seeking = it }) {
                                 onAction(PlaybackCommand.Action.TOGGLE_PLAY_PAUSE)
                             }
-                            SideButton(Icons.Rounded.SkipNext, "Next", active && state.songId != null) { onAction(PlaybackCommand.Action.SKIP_NEXT) }
+                            Box(fade) { SideButton(Icons.Rounded.SkipNext, "Next", active && state.songId != null) { onAction(PlaybackCommand.Action.SKIP_NEXT) } }
                         }
-                        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp, start = 34.dp, end = 34.dp)
-                            .clickable { if (!connected && !outputOnWatch) onRetry() else onLyrics() },
+                        Column(Modifier.align(Alignment.BottomCenter).then(fade).padding(bottom = 20.dp, start = 28.dp, end = 28.dp)
+                            .glass(RoundedCornerShape(18.dp), 0.8f)
+                            .clickable { if (!connected && !outputOnWatch) onRetry() else onLyrics() }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             if (!connected && !outputOnWatch) {
                                 Text("Phone not connected", style = MaterialTheme.typography.labelMedium, color = onSurface.copy(alpha = 0.85f))
@@ -162,7 +172,7 @@ fun NowPlayingScreen(
                 }
                 // Page two: everything else.
                 if (outputOnWatch && !playbackError.isNullOrBlank()) {
-                    item { WatchAction("Playback error", playbackError) { onAction(PlaybackCommand.Action.PLAY) } }
+                    item { GlassAction("Playback error", playbackError) { onAction(PlaybackCommand.Action.PLAY) } }
                 }
                 if (active && state.songId != null) {
                     item {
@@ -179,7 +189,7 @@ fun NowPlayingScreen(
                         }
                     }
                     item {
-                        ControlRow {
+                        GlassPill(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             TransportButton(Icons.Rounded.VolumeDown, "Volume down") {
                                 volume = (volume - 0.05f).coerceIn(0f, 1f); onAdjustVolume(-0.05f)
                             }
@@ -191,9 +201,11 @@ fun NowPlayingScreen(
                         }
                     }
                 }
-                item { WatchAction("Queue", onClick = onQueue) }
+                if (remoteName == null) item { GlassAction("Queue", onClick = onQueue) }
+                item { GlassAction("Devices", if (remoteName != null) "Controlling $remoteName" else "Control another device", onDevices) }
                 item {
-                    WatchAction(
+                    if (remoteName != null) GlassAction("Stop controlling", "Back to your phone and watch", onStopControl)
+                    else GlassAction(
                         if (outputOnWatch) "Back to phone" else "Detach from phone",
                         if (outputOnWatch) "Play on your phone again" else "Play on this watch by itself",
                         onToggleOutput,
@@ -204,41 +216,67 @@ fun NowPlayingScreen(
     }
 }
 
-/** Play/pause in the middle of a progress ring; tapping the ring seeks. */
+/**
+ * Play/pause in the middle of a progress ring. Hold the button to seek: the rest of the screen blurs, a pin appears on
+ * the ring at the current spot, and moving a finger around the ring moves the pin. Lifting the finger jumps there.
+ */
 @Composable
 private fun PlayRing(progress: Float, playing: Boolean, buffering: Boolean, enabled: Boolean, durationMs: Long,
-    onSeekTo: (Long) -> Unit, onToggle: () -> Unit) {
+    onSeekTo: (Long) -> Unit, onSeeking: (Boolean) -> Unit, onToggle: () -> Unit) {
     val track = Color.White.copy(alpha = 0.22f)
     val accent = MaterialTheme.colorScheme.primary
-    Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().pointerInput(durationMs, enabled) {
-            detectTapGestures { tap ->
-                if (!enabled || durationMs <= 0L) return@detectTapGestures
-                val dx = tap.x - size.width / 2f
-                val dy = tap.y - size.height / 2f
-                var turn = atan2(dx, -dy) / (2f * PI.toFloat())
-                if (turn < 0f) turn += 1f
-                onSeekTo((turn * durationMs).toLong().coerceIn(0L, durationMs))
-            }
-        }) {
-            val stroke = 5.dp.toPx()
+    val haptic = LocalHapticFeedback.current
+    var seek by remember { mutableStateOf<Float?>(null) }
+    val current by rememberUpdatedState(progress)
+    val shown = seek ?: progress
+    Box(
+        Modifier.size(96.dp)
+            .pointerInput(enabled) { detectTapGestures(onTap = { if (enabled) onToggle() }) }
+            .pointerInput(enabled, durationMs) {
+                if (!enabled || durationMs <= 0L) return@pointerInput
+                fun frac(p: Offset): Float {
+                    var t = atan2(p.x - size.width / 2f, -(p.y - size.height / 2f)) / (2f * PI.toFloat())
+                    if (t < 0f) t += 1f
+                    return t
+                }
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { seek = current; onSeeking(true); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onDrag = { change, _ -> change.consume(); seek = frac(change.position) },
+                    onDragEnd = { seek?.let { onSeekTo((it * durationMs).toLong().coerceIn(0L, durationMs)) }; seek = null; onSeeking(false) },
+                    onDragCancel = { seek = null; onSeeking(false) },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = (if (seek != null) 7.dp else 5.dp).toPx()
             val inset = stroke / 2
             val arc = Size(size.width - stroke, size.height - stroke)
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(stroke))
-            drawArc(accent, -90f, 360f * progress, false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(accent, -90f, 360f * shown, false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+            if (seek != null) {
+                // The pin, riding on the ring.
+                val ang = (-90f + 360f * shown) * (PI.toFloat() / 180f)
+                val r = (size.width - stroke) / 2f
+                val c = Offset(size.width / 2f + r * kotlin.math.cos(ang), size.height / 2f + r * kotlin.math.sin(ang))
+                drawCircle(Color.White, 9.dp.toPx(), c)
+                drawCircle(accent, 5.dp.toPx(), c)
+            }
         }
-        FilledIconButton(onClick = onToggle, enabled = enabled, modifier = Modifier.size(64.dp)) {
-            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (playing) "Pause" else "Play", modifier = Modifier.size(34.dp))
+        if (seek != null) {
+            Text(formatTime((shown * durationMs).toLong()), style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
+        } else {
+            Box(Modifier.size(64.dp).glass(CircleShape, 1.5f), contentAlignment = Alignment.Center) {
+                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = if (playing) "Pause" else "Play",
+                    tint = Color.White.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(36.dp))
+            }
         }
     }
 }
 
 @Composable
 private fun SideButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp)) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(30.dp))
-    }
+    GlassIconButton(icon, label, size = 42, iconSize = 26, enabled = enabled, strength = 0.8f, onClick = onClick)
 }
 
 @Composable
@@ -249,12 +287,7 @@ private fun ControlRow(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 private fun TransportButton(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
-    FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(48.dp),
-        colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)) {
-        Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
-    }
+    GlassIconButton(icon, label, size = 46, iconSize = 24, active = active, onClick = onClick)
 }
 
 @Composable

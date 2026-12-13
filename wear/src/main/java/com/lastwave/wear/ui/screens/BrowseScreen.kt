@@ -28,13 +28,14 @@ import com.lastwave.core.sync.WearPlaylistItem
 
 @Composable
 fun HomeScreen(connected: Boolean, outputOnWatch: Boolean, onRetry: () -> Unit, onNowPlaying: () -> Unit,
-    onToggleOutput: () -> Unit, onPlaylists: () -> Unit, onQueue: () -> Unit) {
+    onToggleOutput: () -> Unit, onPlaylists: () -> Unit, onQueue: () -> Unit, onDevices: () -> Unit = {}) {
     WatchList("LastWave") {
         if (!connected && !outputOnWatch) item { WatchAction("Phone not connected", "Retry connection", onRetry) }
         item { WatchAction("Now Playing", if (outputOnWatch) "Play independently" else "Control playback", onNowPlaying) }
         item { WatchAction(if (outputOnWatch) "Playing on this watch" else "Playing on your phone",
             if (outputOnWatch) "Tap to switch to phone" else "Tap to play independently", onToggleOutput) }
         item { WatchAction("Playlists", "Synced for your watch", onPlaylists) }
+        item { WatchAction("Devices", "Control another device", onDevices) }
         item { WatchAction("Queue", "Upcoming tracks", onQueue) }
         item {
             var reporting by remember { mutableStateOf(com.lastwave.wear.WearApp.instance.isSentryEnabled) }
