@@ -139,11 +139,14 @@ class PhoneWearableBridge @Inject constructor(
                         } ?: 0L
                         val metadataChanged = previous == null || next.copy(positionMs = 0, updatedAtEpochMs = 0) !=
                             previous.copy(positionMs = 0, updatedAtEpochMs = 0)
-                        if (metadataChanged || abs(next.positionMs - expected) > 1_500L) {
-                            if (attempt { publish(WearableProtocol.PATH_PLAYBACK_STATE, json.encodeToString(next), artwork = state.current?.artworkUrl) }) {
-                                lastState = next
-                                lastWall = now
-                            }
+                        if (metadataChanged || abs(next.positionMs - expected) > 700L) {
+                            lastState = next
+                            lastWall = now
+                            val payload = json.encodeToString(next)
+                            // Fast path: a direct message to the watch right away. Data items are batched and carry the
+                            // artwork, so they can lag a second or more; they follow for the saved copy.
+                            visibleNodes.toList().forEach { id -> launch { attempt { send(id, WearableProtocol.PATH_PLAYBACK_MESSAGE, payload) } } }
+                            if (metadataChanged) launch { attempt { publish(WearableProtocol.PATH_PLAYBACK_STATE, payload, artwork = state.current?.artworkUrl) } }
                         }
                         if (state.queue != lastQueue || state.currentIndex != lastIndex) {
                             if (attempt { publish(WearableProtocol.PATH_QUEUE_STATE, json.encodeToString(queueState(state))) }) {
@@ -354,7 +357,11 @@ class PhoneWearableBridge @Inject constructor(
             if (player.state.value.current?.wearId() == request.songId) cachedLyrics = payload
         }
         val offset = settingsPreferences.settings.first().lyricsOffsetMs
-        payload.windowAt(request.positionMs + offset).let { window ->
+        // Send every line when it fits in one message, so the watch has the whole song and never has to ask again.
+        val shifted = payload.copy(lines = payload.lines.map { it.copy(timeMs = (it.timeMs - offset).coerceAtLeast(0)) })
+        val whole = shifted.copy(startIndex = 0, totalLines = shifted.lines.size, plainLyrics = if (shifted.isSynced) null else shifted.plainLyrics)
+        if (json.encodeToString(whole).toByteArray(Charsets.UTF_8).size <= 80_000) whole
+        else payload.windowAt(request.positionMs + offset).let { window ->
             window.copy(lines = window.lines.map { it.copy(timeMs = (it.timeMs - offset).coerceAtLeast(0)) })
         }
     }

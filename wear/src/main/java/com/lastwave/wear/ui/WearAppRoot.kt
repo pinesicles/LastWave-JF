@@ -75,6 +75,7 @@ fun WearAppRoot(app: WearApp) {
     fun command(value: PlaybackCommand) {
         if (controlling) { app.connect.command(value); return }
         if (!outputOnWatch) {
+            app.repository.optimistic(value.action, value.positionMs)
             scope.launch { app.syncClient.sendCommand(value) }
             return
         }

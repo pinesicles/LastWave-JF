@@ -159,24 +159,26 @@ fun NowPlayingScreen(
                             }
                             Box(fade) { SideButton(Icons.Rounded.SkipNext, "Next", active && state.songId != null) { onAction(PlaybackCommand.Action.SKIP_NEXT) } }
                         }
-                        Column(Modifier.align(Alignment.BottomCenter).then(fade).padding(bottom = 20.dp, start = 28.dp, end = 28.dp)
-                            .glass(RoundedCornerShape(18.dp), 0.8f)
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(fade)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.92f))))
                             .clickable { if (!connected && !outputOnWatch) onRetry() else onLyrics() }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            .padding(top = 34.dp, bottom = 20.dp, start = 30.dp, end = 30.dp),
+                            contentAlignment = Alignment.Center) {
                             if (!connected && !outputOnWatch) {
-                                Text("Phone not connected", style = MaterialTheme.typography.labelMedium, color = onSurface.copy(alpha = 0.85f))
-                                Text("Tap to retry", style = MaterialTheme.typography.labelSmall, color = onSurface.copy(alpha = 0.6f))
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Phone not connected", style = MaterialTheme.typography.labelMedium, color = onSurface.copy(alpha = 0.9f))
+                                    Text("Tap to retry", style = MaterialTheme.typography.labelSmall, color = onSurface.copy(alpha = 0.6f))
+                                }
                             } else {
-                                Text(lyricLine, style = MaterialTheme.typography.bodySmall, color = onSurface.copy(alpha = if (activeLine >= 0) 0.95f else 0.7f),
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                Text(lyricLine, style = MaterialTheme.typography.bodyMedium, color = onSurface.copy(alpha = if (activeLine >= 0) 1f else 0.7f),
+                                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
                         }
                     }
                 }
                 // Page two: everything else.
                 if (outputOnWatch && !playbackError.isNullOrBlank()) {
-                    item { GlassAction("Playback error", playbackError) { onAction(PlaybackCommand.Action.PLAY) } }
+                    item { PageButton("Playback error", playbackError) { onAction(PlaybackCommand.Action.PLAY) } }
                 }
                 if (active && state.songId != null) {
                     item {
@@ -193,7 +195,7 @@ fun NowPlayingScreen(
                         }
                     }
                     item {
-                        GlassPill(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 4.dp)) {
+                        ControlRow {
                             TransportButton(Icons.Rounded.VolumeDown, "Volume down") {
                                 volume = (volume - 0.05f).coerceIn(0f, 1f); onAdjustVolume(-0.05f)
                             }
@@ -205,11 +207,11 @@ fun NowPlayingScreen(
                         }
                     }
                 }
-                if (remoteName == null) item { GlassAction("Queue", onClick = onQueue) }
-                item { GlassAction("Devices", if (remoteName != null) "Controlling $remoteName" else "Control another device", onDevices) }
+                if (remoteName == null) item { PageButton("Queue", onClick = onQueue) }
+                item { PageButton("Devices", if (remoteName != null) "Controlling $remoteName" else "Control another device", onDevices) }
                 item {
-                    if (remoteName != null) GlassAction("Stop controlling", "Back to your phone and watch", onStopControl)
-                    else GlassAction(
+                    if (remoteName != null) PageButton("Stop controlling", "Back to your phone and watch", onStopControl)
+                    else PageButton(
                         if (outputOnWatch) "Back to phone" else "Detach from phone",
                         if (outputOnWatch) "Play on your phone again" else "Play on this watch by itself",
                         onToggleOutput,
@@ -236,7 +238,7 @@ private fun PlayRing(progress: Float, playing: Boolean, buffering: Boolean, enab
     val current by rememberUpdatedState(progress)
     val shown = seek ?: progress
     Box(
-        Modifier.size(96.dp)
+        Modifier.size(78.dp)
             .pointerInput(enabled) { detectTapGestures(onTap = { if (enabled) onToggle() }) }
             .pointerInput(enabled, durationMs) {
                 if (!enabled || durationMs <= 0L) return@pointerInput
@@ -255,7 +257,7 @@ private fun PlayRing(progress: Float, playing: Boolean, buffering: Boolean, enab
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = (if (seek != null) 7.dp else 5.dp).toPx()
+            val stroke = (if (seek != null) 6.dp else 4.dp).toPx()
             val inset = stroke / 2
             val arc = Size(size.width - stroke, size.height - stroke)
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(stroke))
@@ -293,7 +295,18 @@ private fun ControlRow(content: @Composable RowScope.() -> Unit) {
 
 @Composable
 private fun TransportButton(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
-    GlassIconButton(icon, label, size = 46, iconSize = 24, active = active, onClick = onClick)
+    FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(46.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)) {
+        Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** An ordinary full-width button for the controls page. */
+@Composable
+private fun PageButton(title: String, subtitle: String = "", onClick: () -> Unit) {
+    Box(Modifier.padding(horizontal = 26.dp, vertical = 2.dp)) { WatchAction(title, subtitle, onClick) }
 }
 
 @Composable

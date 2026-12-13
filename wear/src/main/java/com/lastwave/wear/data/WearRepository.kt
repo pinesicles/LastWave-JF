@@ -59,14 +59,50 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
     val playbackError = _playbackError.asStateFlow()
 
     @Synchronized
+    // The phone's clock and the watch's can differ by a second or more. Each state carries the phone's time; the smallest
+    // (arrival - stamp) seen lately is the clock gap plus the fastest delivery, and slow deliveries don't move it.
+    private var lastPhoneStamp = 0L
+    private val skewSamples = ArrayDeque<Long>()
+
     override fun updatePhonePlaybackState(state: WearPlaybackState) {
-        if (state.updatedAtEpochMs < _phonePlaybackState.value.updatedAtEpochMs) return
-        val mapped = state.copy(artworkUrl = localArtwork(state.artworkUrl))
+        if (state.updatedAtEpochMs < lastPhoneStamp) return
+        lastPhoneStamp = state.updatedAtEpochMs
+        var stamp = state.updatedAtEpochMs
+        if (stamp > 0L) {
+            skewSamples.addLast(System.currentTimeMillis() - stamp)
+            if (skewSamples.size > 16) skewSamples.removeFirst()
+            stamp += skewSamples.min()
+        }
+        val mapped = state.copy(artworkUrl = localArtwork(state.artworkUrl), updatedAtEpochMs = stamp)
         val previousActive = _activePlaybackState.value
         _phonePlaybackState.value = mapped
         updatePersistedSnapshot("phone_state_json", state)
         if (!_isOutputOnWatch.value) _activePlaybackState.value = mapped
         if (previousActive.songId != _activePlaybackState.value.songId) _lyricsCache.value = emptyMap()
+        notifyIfActiveStateChanged(previousActive)
+    }
+
+    /** Shows a tap at once (play/pause, seek, shuffle, like) while the phone's confirmation is on its way. */
+    @Synchronized
+    fun optimistic(action: com.lastwave.core.sync.PlaybackCommand.Action, positionMs: Long? = null) {
+        if (_isOutputOnWatch.value) return
+        val cur = _phonePlaybackState.value
+        if (cur.songId == null) return
+        val now = System.currentTimeMillis()
+        val pos = cur.extrapolatedPositionMs(now)
+        val A = com.lastwave.core.sync.PlaybackCommand.Action
+        val next = when (action) {
+            A.TOGGLE_PLAY_PAUSE -> cur.copy(isPlaying = !cur.isPlaying, positionMs = pos)
+            A.PLAY -> cur.copy(isPlaying = true, positionMs = pos)
+            A.PAUSE -> cur.copy(isPlaying = false, positionMs = pos)
+            A.SEEK -> positionMs?.let { cur.copy(positionMs = it) } ?: return
+            A.TOGGLE_SHUFFLE -> cur.copy(shuffleEnabled = !cur.shuffleEnabled, positionMs = pos)
+            A.TOGGLE_LIKE -> cur.copy(isLiked = !cur.isLiked, positionMs = pos)
+            else -> return
+        }.copy(updatedAtEpochMs = now)
+        val previousActive = _activePlaybackState.value
+        _phonePlaybackState.value = next
+        _activePlaybackState.value = next
         notifyIfActiveStateChanged(previousActive)
     }
 
