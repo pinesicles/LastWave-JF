@@ -30,7 +30,7 @@ class WearApp : Application(), ImageLoaderFactory {
         repository = WearRepository(this)
         syncClient = WearSyncClient(this, repository)
         cacheManager = WearCacheManager(this)
-        streamResolver = WatchStreamResolver(OkHttpClient())
+        streamResolver = WatchStreamResolver(OkHttpClient()) { repository.jellyfinSession }
         playbackController = WatchPlaybackController(this, repository, syncClient)
     }
 

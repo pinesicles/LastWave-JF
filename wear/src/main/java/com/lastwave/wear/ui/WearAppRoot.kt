@@ -114,7 +114,16 @@ fun WearAppRoot(app: WearApp) {
             }
             composable("playlists") {
                 BrowseScreen(playlists, connected, retry, onOpenPlaylist = { playlist ->
-                    nav.navigate("playlist/${Uri.encode(playlist.id)}")
+                    if (playlist.isRadio) {
+                        // Radio and DJ are made by the phone on the fly: start them there and follow along.
+                        app.repository.setOutputOnWatch(false)
+                        scope.launch {
+                            app.syncClient.sendCommand(PlaybackCommand(PlaybackCommand.Action.PLAY_PLAYLIST, playlistId = playlist.id, trackIndex = 0))
+                        }
+                        nowPlaying()
+                    } else {
+                        nav.navigate("playlist/${Uri.encode(playlist.id)}")
+                    }
                 }, standalone = outputOnWatch, isSyncing = isSyncingPlaylists, syncError = syncError,
                     onRefresh = { scope.launch { app.syncClient.requestPlaylists() } })
             }

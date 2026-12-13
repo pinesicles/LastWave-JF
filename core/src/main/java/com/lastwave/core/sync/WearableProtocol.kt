@@ -31,6 +31,8 @@ object WearableProtocol {
     const val PATH_SYNCED_PLAYLISTS = "/lastwave/data/synced_playlists"
     const val PATH_QUEUE_STATE = "/lastwave/data/queue_state"
     const val PATH_PLAYLIST_SNAPSHOT_PREFIX = "/lastwave/data/playlist_tracks/"
+    /** The phone's Jellyfin sign-in, so the watch can stream your library on its own. "null" clears it. */
+    const val PATH_JELLYFIN_SESSION = "/lastwave/data/jellyfin_session"
 
     // Capabilities
     const val CAPABILITY_PHONE_APP = "lastwave_phone_app"
@@ -185,6 +187,26 @@ data class WearLyricsPayload(
     val isInstrumental: Boolean = false,
     val source: String? = null,
 )
+
+/** What the watch needs to stream from your Jellyfin server without the phone. Sent over the paired, encrypted link. */
+@Serializable
+data class WearJellyfinSession(
+    val serverUrl: String,
+    val token: String,
+    val userId: String,
+    val deviceId: String,
+    /** Bitrate the watch asks the server to transcode to. */
+    val kbps: Int = 128,
+)
+
+/** Ids of the built-in shelves the phone adds next to your playlists. */
+object WearShelves {
+    const val RADIO = "jw:radio"
+    const val DJ = "jw:dj"
+    const val LIKED = "jf:favs"
+    const val PLAYLIST_PREFIX = "jf:pl:"
+    const val ALBUM_PREFIX = "jf:al:"
+}
 
 @Serializable
 data class WearVisibility(val isVisible: Boolean)

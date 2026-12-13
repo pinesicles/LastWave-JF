@@ -68,7 +68,7 @@ fun BrowseScreen(
             playlists.isEmpty() && syncError == null ->
                 item { WatchMessage("No playlists synced yet. Choose playlists in LastWave phone settings > Wear OS") }
         }
-        items(playlists, key = { it.id }) { playlist ->
+        items(playlists.sortedByDescending { it.isRadio }, key = { it.id }) { playlist ->
             FilledTonalButton(onClick = { onOpenPlaylist(playlist) }, modifier = Modifier.fillMaxWidth(),
                 icon = if (playlist.artworkUrl == null) null else { {
                     AsyncImage(model = ImageRequest.Builder(LocalContext.current).data(playlist.artworkUrl).size(64).build(),
@@ -76,7 +76,11 @@ fun BrowseScreen(
                         modifier = Modifier.size(32.dp).clip(CircleShape))
                 } },
                 label = { Text(playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                secondaryLabel = { Text("${playlist.trackCount} tracks") })
+                secondaryLabel = { Text(when {
+                    playlist.isRadio -> playlist.subtitle.ifBlank { playlist.source }
+                    playlist.trackCount > 0 -> "${playlist.trackCount} tracks" + if (playlist.source == "Jellyfin") " · Jellyfin" else ""
+                    else -> playlist.source
+                }) })
         }
     }
 }

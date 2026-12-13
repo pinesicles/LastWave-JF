@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,7 +36,10 @@ internal sealed interface WatchStreamResult {
     data class Failure(val reason: String, val isNetworkError: Boolean = false) : WatchStreamResult
 }
 
-internal class WatchStreamResolver(client: OkHttpClient) {
+internal class WatchStreamResolver(
+    client: OkHttpClient,
+    private val jellyfin: () -> com.lastwave.core.sync.WearJellyfinSession? = { null },
+) {
     private val json = Json { ignoreUnknownKeys = true }
     private val http = client.newBuilder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -52,7 +56,23 @@ internal class WatchStreamResolver(client: OkHttpClient) {
     suspend fun resolve(videoId: String): ResolvedWatchStream? =
         (resolveResult(videoId) as? WatchStreamResult.Success)?.stream
 
+    /** A song from your Jellyfin server: the server transcodes it to a small MP3 for the watch. */
+    private fun jellyfinStream(id: String): WatchStreamResult {
+        val s = jellyfin() ?: return WatchStreamResult.Failure("Sign in to Jellyfin on your phone, then open LastWave on the watch once")
+        val base = (s.serverUrl.trimEnd('/') + "/Audio/$id/stream.mp3").toHttpUrlOrNull()
+            ?: return WatchStreamResult.Failure("The Jellyfin server address is not valid")
+        val url = base.newBuilder()
+            .addQueryParameter("audioCodec", "mp3")
+            .addQueryParameter("audioBitRate", (s.kbps.coerceIn(64, 320) * 1000L).toString())
+            .addQueryParameter("maxAudioChannels", "2")
+            .addQueryParameter("deviceId", s.deviceId)
+            .addQueryParameter("api_key", s.token)
+            .build().toString()
+        return WatchStreamResult.Success(ResolvedWatchStream(url, emptyMap(), System.currentTimeMillis() + 6 * 3_600_000L, "jellyfin"))
+    }
+
     suspend fun resolveResult(videoId: String): WatchStreamResult = withContext(Dispatchers.IO) {
+        videoId.removePrefix("jf:").takeIf { JF_ID.matches(it) }?.let { return@withContext jellyfinStream(it) }
         if (!VIDEO_ID.matches(videoId)) {
             val reason = if (videoId.startsWith("local:")) {
                 "Local phone tracks aren't available offline on watch"
@@ -264,6 +284,7 @@ internal class WatchStreamResolver(client: OkHttpClient) {
             "CONSENT=YES+cb.20210328-17-p0.en+FX+100; SOCS=CAISEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+        private val JF_ID = Regex("[0-9a-fA-F]{32}")
         private val AUDIO_CLIENTS = listOf(
             PlayerClient(
                 name = "VISIONOS", id = "101", version = "1.02",

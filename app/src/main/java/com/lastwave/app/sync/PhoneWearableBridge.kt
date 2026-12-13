@@ -13,6 +13,9 @@ import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import com.lastwave.app.data.dj.DjController
+import com.lastwave.app.data.dj.DjRequest
+import com.lastwave.app.data.jellyfin.JellyfinRepository
 import com.lastwave.app.data.local.SettingsPreferences
 import com.lastwave.app.data.local.db.DownloadedTrackDao
 import com.lastwave.app.data.local.db.DownloadedTrackEntity
@@ -62,6 +65,8 @@ class PhoneWearableBridge @Inject constructor(
     private val trackLikeController: TrackLikeController,
     private val lyricsProvider: Lazy<LyricsRepository>,
     private val libraryProvider: Lazy<YtMusicLibraryManager>,
+    private val jellyProvider: Lazy<JellyfinRepository>,
+    private val djProvider: Lazy<DjController>,
 ) : WearPhoneEndpoint {
     private val player get() = playerProvider.get()
     private val dataClient by lazy { Wearable.getDataClient(context) }
@@ -154,7 +159,7 @@ class PhoneWearableBridge @Inject constructor(
                 combine(settingsPreferences.watchSyncedPlaylistIdsSelection, playlistRepository.playlists,
                     downloadedTrackDao.getAll(), libraryProvider.get().playlists) { _, _, _, _ -> Unit }
                     .debounce(300L)
-                    .collect { pushSyncedPlaylistsToWatch() }
+                    .collect { pushSyncedPlaylistsToWatch(); attempt { publishJellyfinSession() } }
             }
         }
     }
@@ -191,6 +196,14 @@ class PhoneWearableBridge @Inject constructor(
         attempt { send(nodeId, WearableProtocol.PATH_PLAYBACK_MESSAGE, json.encodeToString(playbackState())) }
         attempt { send(nodeId, WearableProtocol.PATH_QUEUE_MESSAGE, json.encodeToString(queueState())) }
         attempt { send(nodeId, WearableProtocol.PATH_PLAYLISTS_RESPONSE, json.encodeToString(WearPlaylistsPayload(playlists).forWearTransport())) }
+        attempt { publishJellyfinSession() }
+    }
+
+    /** Lets the watch stream from your Jellyfin server on its own. Sent as a DataItem on the paired link; "null" after sign-out. */
+    private suspend fun publishJellyfinSession() {
+        val s = runCatching { jellyProvider.get().currentSession() }.getOrNull()
+        val payload = if (s == null) "null" else json.encodeToString(WearJellyfinSession(s.serverUrl, s.token, s.userId, s.deviceId))
+        publish(WearableProtocol.PATH_JELLYFIN_SESSION, payload)
     }
 
     suspend fun getAvailableWatchPlaylists(): List<WearPlaylistItem> = withContext(Dispatchers.IO) {
@@ -203,10 +216,38 @@ class PhoneWearableBridge @Inject constructor(
                 artworkUrl = (p.customCoverUri ?: p.remoteArtworkUrl ?: p.tracks.firstOrNull()?.artworkUrl).smallArtwork(),
                 trackCount = p.remoteTrackCount ?: p.tracks.size, contentVersion = 31 * p.tracks.hashCode() + (p.remoteTrackCount ?: 0))
         }.toMutableList()
+        playlists.addAll(0, jellyfinWatchPlaylists(local.map { it.title }))
         val downloads = downloadedTrackDao.getAllList()
         if (downloads.isNotEmpty()) playlists.add(WearPlaylistItem(id = "downloaded_songs", title = "Downloaded",
             artworkUrl = downloads.first().artworkUrl.smallArtwork(), trackCount = downloads.size, contentVersion = downloads.hashCode()))
         playlists
+    }
+
+    /** Radio, DJ, liked songs, your server playlists and favourite albums. Empty when not signed in to Jellyfin. */
+    private suspend fun jellyfinWatchPlaylists(localTitles: List<String>): List<WearPlaylistItem> {
+        val jelly = jellyProvider.get()
+        val s = runCatching { jelly.currentSession() }.getOrNull() ?: return emptyList()
+        val out = mutableListOf(
+            WearPlaylistItem(id = WearShelves.RADIO, title = "Radio", subtitle = "Songs for right now", isRadio = true, source = "Radio"),
+            WearPlaylistItem(id = WearShelves.DJ, title = "DJ", subtitle = "Picks for you", isRadio = true, source = "DJ"),
+            WearPlaylistItem(id = WearShelves.LIKED, title = "Liked songs", source = "Jellyfin"),
+        )
+        // Playlists you made on the phone are already listed; the same ones on the server would only repeat them.
+        val have = localTitles.map { it.trim().lowercase() }.toSet()
+        runCatching { jelly.playlists().items }.getOrDefault(emptyList())
+            .filter { (it.name ?: "").trim().lowercase() !in have }
+            .forEach { p ->
+                out += WearPlaylistItem(id = WearShelves.PLAYLIST_PREFIX + p.id, title = (p.name ?: "Playlist").take(200),
+                    artworkUrl = runCatching { jelly.coverUrl(s, p, 96) }.getOrNull(), trackCount = p.childCount ?: 0,
+                    contentVersion = p.childCount ?: 0, source = "Jellyfin")
+            }
+        runCatching { jelly.favoriteAlbums(20) }.getOrDefault(emptyList()).forEach { a ->
+            out += WearPlaylistItem(id = WearShelves.ALBUM_PREFIX + a.id, title = (a.name ?: "Album").take(200),
+                subtitle = (a.albumArtist ?: a.artists.firstOrNull()).orEmpty(),
+                artworkUrl = runCatching { jelly.coverUrl(s, a, 96) }.getOrNull(), trackCount = a.childCount ?: 0,
+                contentVersion = a.childCount ?: 0, source = "Jellyfin")
+        }
+        return out
     }
 
     override suspend fun getSyncedWatchPlaylists(): List<WearPlaylistItem> {
@@ -229,6 +270,23 @@ class PhoneWearableBridge @Inject constructor(
         val selection = settingsPreferences.watchSyncedPlaylistIdsSelection.first()
         if (selection != null && id !in selection) return@withContext "Playlist" to emptyList()
         if (id == "downloaded_songs") return@withContext "Downloaded" to downloadedTrackDao.getAllList().map { it.toPhoneTrack() }
+        if (id.startsWith("jf:")) {
+            val jelly = jellyProvider.get()
+            return@withContext runCatching {
+                when {
+                    id == WearShelves.LIKED -> "Liked songs" to jelly.favoriteTracks()
+                    id.startsWith(WearShelves.PLAYLIST_PREFIX) -> {
+                        val pid = id.removePrefix(WearShelves.PLAYLIST_PREFIX)
+                        (jelly.playlists().items.firstOrNull { it.id == pid }?.name ?: "Playlist") to jelly.playlistTracks(pid)
+                    }
+                    id.startsWith(WearShelves.ALBUM_PREFIX) -> {
+                        val aid = id.removePrefix(WearShelves.ALBUM_PREFIX)
+                        (jelly.item(aid).name ?: "Album") to jelly.albumTracks(aid)
+                    }
+                    else -> "Playlist" to emptyList()
+                }
+            }.getOrDefault("Playlist" to emptyList())
+        }
         val numericId = id.toLongOrNull() ?: return@withContext "Playlist" to emptyList()
         val local = playlistRepository.getById(numericId)
         val playlist = if (local != null && local.tracks.isNotEmpty()) local else libraryProvider.get().loadDetail(numericId) ?: local
@@ -313,6 +371,10 @@ class PhoneWearableBridge @Inject constructor(
             }
             PlaybackCommand.Action.PLAY_PLAYLIST, PlaybackCommand.Action.PLAY_TRACK -> {
                 val id = command.playlistId ?: return@withContext
+                if (id == WearShelves.RADIO || id == WearShelves.DJ) {
+                    djProvider.get().start(player, DjRequest.Auto, asRadio = id == WearShelves.RADIO)
+                    return@withContext
+                }
                 val (title, tracks) = playlistTracks(id)
                 val index = command.trackIndex ?: 0
                 val target = tracks.getOrNull(index) ?: return@withContext

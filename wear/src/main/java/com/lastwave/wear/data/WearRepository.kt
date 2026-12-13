@@ -136,6 +136,20 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
         updatePlaylistPage(WearPlaylistTracksResponse(playlistId, "", totalCount = tracks.size, tracks = tracks))
     }
 
+    private val jellyPrefs = context.getSharedPreferences("wear_jellyfin", Context.MODE_PRIVATE)
+
+    /** The phone's Jellyfin sign-in, kept so standalone playback can stream from the server. */
+    @Volatile var jellyfinSession: com.lastwave.core.sync.WearJellyfinSession? =
+        jellyPrefs.getString("session", null)?.let { runCatching { json.decodeFromString<com.lastwave.core.sync.WearJellyfinSession>(it) }.getOrNull() }
+        private set
+
+    override fun updateJellyfinSession(session: com.lastwave.core.sync.WearJellyfinSession?) {
+        jellyfinSession = session
+        jellyPrefs.edit().apply {
+            if (session == null) remove("session") else putString("session", json.encodeToString(session))
+        }.apply()
+    }
+
     override fun updateLyrics(payload: WearLyricsPayload) {
         if (payload.songId == _activePlaybackState.value.songId) _lyricsCache.value = mapOf(payload.songId to payload)
     }
