@@ -260,7 +260,13 @@ class LyricMeaning @Inject constructor(
                 .header("x-goog-api-key", geminiKey)
                 .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
                 .build()
-            http.newBuilder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
+            // The shared client gives up after a few seconds; Gemini can take longer than that to start answering.
+            http.newBuilder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+                .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .callTimeout(150, java.util.concurrent.TimeUnit.SECONDS)
+                .build().newCall(req).execute().use { r ->
                 if (!r.isSuccessful) {
                     // Google's own explanation is the useful part (wrong key, unknown model, "limit 0" on a model that isn't free).
                     val why = runCatching { org.json.JSONObject(r.body?.string().orEmpty()).getJSONObject("error").getString("message") }.getOrNull()?.take(200)
@@ -278,7 +284,8 @@ class LyricMeaning @Inject constructor(
                 if (answer.isBlank()) null to "Gemini gave no answer (it may have refused this song)." else answer to null
             }
         } catch (e: java.io.IOException) {
-            null to "No connection to Gemini."
+            null to (if (e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException) "Gemini took too long to answer."
+            else "Couldn\u2019t reach Gemini (${e.javaClass.simpleName}: ${e.message?.take(120)}).")
         } catch (e: org.json.JSONException) {
             null to "Gemini\u2019s answer couldn\u2019t be read."
         }
