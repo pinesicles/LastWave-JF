@@ -213,10 +213,8 @@ class LyricMeaning @Inject constructor(
         }
     }
 
-    /** .task models are zip archives; a real one is also hundreds of MB. */
-    private fun looksLikeModel(): Boolean = runCatching {
-        modelFile.length() > 50_000_000L && modelFile.inputStream().use { it.read() == 'P'.code && it.read() == 'K'.code }
-    }.getOrDefault(false)
+    /** A cut-off download crashes the native loader instead of throwing; real models are hundreds of MB. */
+    private fun looksLikeModel(): Boolean = runCatching { modelFile.length() > 50_000_000L }.getOrDefault(false)
 
     private fun closeEngine() {
         runCatching { engine?.close() }
