@@ -214,7 +214,7 @@ internal fun LyricInsightCard(
     fun run() {
         busy = true; note = null
         scope.launch {
-            val text = kotlinx.coroutines.withTimeoutOrNull(10_000) { meaning.lyricsOf(track) }
+            val text = kotlinx.coroutines.withTimeoutOrNull(30_000) { meaning.lyricsOf(track) }
             if (text == null) note = "No lyrics found for this song."
             else {
                 val others = behind?.let { b -> listOfNotNull(b.story?.text) + b.annotations.take(3).map { it.text } }?.joinToString(" ")

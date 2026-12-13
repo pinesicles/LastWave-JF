@@ -176,7 +176,18 @@ class LyricMeaning @Inject constructor(
             )
         }.getOrNull() as? LyricsResult.Success ?: return null
         if (r.isInstrumental) return null
-        return (r.plainLyrics?.takeIf { it.isNotBlank() } ?: r.lines.joinToString("\n") { it.text }).takeIf { it.isNotBlank() }
+        val lines = r.lines.ifEmpty { r.plainLyrics.orEmpty().lines().map { com.lastwave.app.data.lyrics.LyricLine(timeMs = 0L, text = it) } }
+        val original = lines.joinToString("\n") { it.text }.takeIf { it.isNotBlank() }
+            ?: return r.plainLyrics?.takeIf { it.isNotBlank() }
+        // A 0.5B model can't read Russian, Japanese and the like, so give it the English translation the lyrics screen already makes.
+        val letters = original.filter { it.isLetter() }
+        if (letters.isNotEmpty() && letters.count { it.code > 0x024F } * 3 > letters.length) {
+            val tr = runCatching {
+                com.lastwave.app.data.lyrics.LyricsTranslation.translate("${t.artist}|${t.title}", lines, "en")
+            }.getOrNull() as? com.lastwave.app.data.lyrics.LyricsTranslation.Result.Translated
+            if (tr != null) return lines.mapIndexed { i, l -> tr.subLines.getOrNull(i) ?: l.text }.joinToString("\n")
+        }
+        return original
     }
 
     private fun answerFile(t: PlayableTrack): File {
