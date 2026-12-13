@@ -2,6 +2,7 @@ package com.lastwave.wear.data
 
 import android.content.ComponentName
 import android.content.Context
+import com.lastwave.core.sync.PlaybackCommand.Action as Act
 import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import com.lastwave.core.sync.WearLyricsPayload
@@ -58,12 +59,12 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
     private val _playbackError = MutableStateFlow<String?>(null)
     val playbackError = _playbackError.asStateFlow()
 
-    @Synchronized
     // The phone's clock and the watch's can differ by a second or more. Each state carries the phone's time; the smallest
     // (arrival - stamp) seen lately is the clock gap plus the fastest delivery, and slow deliveries don't move it.
     private var lastPhoneStamp = 0L
     private val skewSamples = ArrayDeque<Long>()
 
+    @Synchronized
     override fun updatePhonePlaybackState(state: WearPlaybackState) {
         if (state.updatedAtEpochMs < lastPhoneStamp) return
         lastPhoneStamp = state.updatedAtEpochMs
@@ -90,14 +91,13 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
         if (cur.songId == null) return
         val now = System.currentTimeMillis()
         val pos = cur.extrapolatedPositionMs(now)
-        val A = com.lastwave.core.sync.PlaybackCommand.Action
         val next = when (action) {
-            A.TOGGLE_PLAY_PAUSE -> cur.copy(isPlaying = !cur.isPlaying, positionMs = pos)
-            A.PLAY -> cur.copy(isPlaying = true, positionMs = pos)
-            A.PAUSE -> cur.copy(isPlaying = false, positionMs = pos)
-            A.SEEK -> positionMs?.let { cur.copy(positionMs = it) } ?: return
-            A.TOGGLE_SHUFFLE -> cur.copy(shuffleEnabled = !cur.shuffleEnabled, positionMs = pos)
-            A.TOGGLE_LIKE -> cur.copy(isLiked = !cur.isLiked, positionMs = pos)
+            Act.TOGGLE_PLAY_PAUSE -> cur.copy(isPlaying = !cur.isPlaying, positionMs = pos)
+            Act.PLAY -> cur.copy(isPlaying = true, positionMs = pos)
+            Act.PAUSE -> cur.copy(isPlaying = false, positionMs = pos)
+            Act.SEEK -> positionMs?.let { cur.copy(positionMs = it) } ?: return
+            Act.TOGGLE_SHUFFLE -> cur.copy(shuffleEnabled = !cur.shuffleEnabled, positionMs = pos)
+            Act.TOGGLE_LIKE -> cur.copy(isLiked = !cur.isLiked, positionMs = pos)
             else -> return
         }.copy(updatedAtEpochMs = now)
         val previousActive = _activePlaybackState.value
