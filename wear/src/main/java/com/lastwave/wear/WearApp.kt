@@ -20,6 +20,8 @@ class WearApp : Application(), ImageLoaderFactory {
         private set
     internal lateinit var streamResolver: WatchStreamResolver
         private set
+    internal lateinit var webLyrics: com.lastwave.wear.data.WearWebLyrics
+        private set
     internal lateinit var playbackController: WatchPlaybackController
         private set
 
@@ -31,6 +33,7 @@ class WearApp : Application(), ImageLoaderFactory {
         syncClient = WearSyncClient(this, repository)
         cacheManager = WearCacheManager(this)
         streamResolver = WatchStreamResolver(OkHttpClient()) { repository.jellyfinSession }
+        webLyrics = com.lastwave.wear.data.WearWebLyrics(OkHttpClient())
         playbackController = WatchPlaybackController(this, repository, syncClient)
     }
 

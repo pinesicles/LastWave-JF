@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.*
@@ -12,7 +11,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.clickable
+import com.lastwave.core.sync.WearLyricsPayload
+import kotlin.math.PI
+import kotlin.math.atan2
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -58,6 +65,8 @@ fun NowPlayingScreen(
     onAdjustVolume: (Float) -> Unit,
     onLyrics: () -> Unit,
     onQueue: () -> Unit,
+    lyrics: WearLyricsPayload? = null,
+    onRequestLyrics: (Long) -> Unit = {},
     playbackError: String? = null,
 ) {
     val list = rememberTransformingLazyColumnState()
@@ -68,26 +77,36 @@ fun NowPlayingScreen(
     var volume by remember(state.volumeFraction) { mutableFloatStateOf(state.volumeFraction) }
     var showVolume by remember { mutableStateOf(false) }
     LaunchedEffect(showVolume, volume) { if (showVolume) { delay(1500); showVolume = false } }
-    val position = playbackPosition(state, connected || outputOnWatch)
+    val active = connected || outputOnWatch
+    val position = playbackPosition(state, active)
     val progress = if (state.durationMs > 0) (position.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
-    val accent = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val background = MaterialTheme.colorScheme.background
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val onSurface = Color.White
 
-    Box(Modifier.fillMaxSize().background(background)) {
+    // Lyrics for the line under the controls; the screen asks for them as soon as a song is showing.
+    LaunchedEffect(state.songId, connected, outputOnWatch) {
+        if (!state.songId.isNullOrBlank() && lyrics == null) onRequestLyrics(state.positionMs)
+    }
+    val lines = lyrics?.lines.orEmpty()
+    val activeLine = if (lyrics?.isSynced == true) lines.indexOfLast { it.timeMs <= position } else -1
+    val lyricLine = when {
+        lyrics?.isInstrumental == true -> "Instrumental"
+        activeLine >= 0 -> lines[activeLine].text
+        lyrics?.isSynced == true && lines.isNotEmpty() -> lines.first().text
+        else -> "Lyrics"
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // Blurred cover as the background. The image is tiny, so scaling it up already softens it; blur finishes the job.
         if (!state.artworkUrl.isNullOrBlank()) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(state.artworkUrl).size(320).crossfade(true).build(),
+                model = ImageRequest.Builder(LocalContext.current).data(state.artworkUrl).size(96).crossfade(true).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(0.48f),
-            )
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(background.copy(alpha = 0.36f), background.copy(alpha = 0.82f), background)),
-                ),
+                modifier = Modifier.fillMaxSize().blur(22.dp).alpha(0.9f),
             )
         }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.55f), Color.Black.copy(0.25f), Color.Black.copy(0.6f)))))
         ScreenScaffold(scrollState = list) { padding ->
             TransformingLazyColumn(
                 state = list,
@@ -96,7 +115,7 @@ fun NowPlayingScreen(
                 modifier = Modifier.fillMaxSize().testTag("now-playing-list")
                     .requestFocusOnHierarchyActive().focusRequester(focus)
                     .onPreRotaryScrollEvent { event ->
-                        if (!connected && !outputOnWatch) return@onPreRotaryScrollEvent false
+                        if (!active) return@onPreRotaryScrollEvent false
                         rotary += event.verticalScrollPixels
                         if (abs(rotary) >= threshold) {
                             val delta = if (rotary > 0) 0.05f else -0.05f
@@ -109,87 +128,115 @@ fun NowPlayingScreen(
                         true
                     }.focusable(),
             ) {
-                if (!connected && !outputOnWatch) item { WatchAction("Phone not connected", "Retry connection", onRetry) }
-                if (outputOnWatch && !playbackError.isNullOrBlank()) {
-                    item { WatchAction("Playback error", playbackError) { onAction(PlaybackCommand.Action.PLAY) } }
-                }
+                // Page one: title and artist on top, play with its progress ring and previous/next in the middle, lyrics below.
                 item {
-                    WatchAction(
-                        if (outputOnWatch) "Playing on this watch" else "Playing on your phone",
-                        if (outputOnWatch) "Tap to switch to phone" else "Tap to play independently",
-                        onToggleOutput,
-                    )
-                }
-                item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (!state.artworkUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(LocalContext.current).data(state.artworkUrl).size(256).crossfade(true).build(),
-                                contentDescription = "${state.title} album cover",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(100.dp).clip(RoundedCornerShape(20.dp)),
-                            )
-                            Spacer(Modifier.height(12.dp))
+                    Box(Modifier.fillMaxWidth().height(screenHeight)) {
+                        Column(Modifier.align(Alignment.TopCenter).padding(top = 26.dp, start = 30.dp, end = 30.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(state.title.ifBlank { "Nothing playing" }, style = MaterialTheme.typography.titleSmall, color = onSurface,
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            Text(if (showVolume) "${if (outputOnWatch) "Watch" else "Phone"} volume ${(volume * 100).toInt()}%" else state.artist,
+                                style = MaterialTheme.typography.bodySmall, color = onSurface.copy(alpha = 0.78f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                         }
-                        Text(state.title.ifBlank { "Nothing playing" }, style = MaterialTheme.typography.titleSmall,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                        Text(state.artist, style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(12.dp))
-                        Canvas(
-                            Modifier.fillMaxWidth().height(48.dp).pointerInput(state.durationMs) {
-                                detectTapGestures { tap ->
-                                    if (state.durationMs > 0L && size.width > 0) {
-                                        onSeekTo((tap.x / size.width * state.durationMs).toLong().coerceIn(0L, state.durationMs))
-                                    }
-                                }
-                            },
-                        ) {
-                            val centerY = size.height / 2
-                            val bar = 4.dp.toPx()
-                            drawLine(trackColor, Offset(0f, centerY), Offset(size.width, centerY), bar)
-                            drawLine(accent, Offset(0f, centerY), Offset(size.width * progress, centerY), bar)
+                        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SideButton(Icons.Rounded.SkipPrevious, "Previous", active && state.songId != null) { onAction(PlaybackCommand.Action.SKIP_PREVIOUS) }
+                            PlayRing(progress, state.isPlaying, state.isBuffering, active && state.songId != null, state.durationMs, onSeekTo) {
+                                onAction(PlaybackCommand.Action.TOGGLE_PLAY_PAUSE)
+                            }
+                            SideButton(Icons.Rounded.SkipNext, "Next", active && state.songId != null) { onAction(PlaybackCommand.Action.SKIP_NEXT) }
                         }
-                        Text(
-                            if (showVolume) "${if (outputOnWatch) "Watch" else "Phone"} volume ${(volume * 100).toInt()}%"
-                            else "${formatTime(position)} / ${formatTime(state.durationMs)}",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-                if ((connected || outputOnWatch) && state.songId != null) {
-                    item {
-                        ControlRow {
-                            TransportButton(Icons.Rounded.SkipPrevious, "Previous") { onAction(PlaybackCommand.Action.SKIP_PREVIOUS) }
-                            TransportButton(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                if (state.isPlaying) "Pause" else "Play") { onAction(PlaybackCommand.Action.TOGGLE_PLAY_PAUSE) }
-                            TransportButton(Icons.Rounded.SkipNext, "Next") { onAction(PlaybackCommand.Action.SKIP_NEXT) }
-                        }
-                    }
-                    item {
-                        ControlRow {
-                            TransportButton(if (state.isLiked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                                if (state.isLiked) "Unlike" else "Like", state.isLiked) { onAction(PlaybackCommand.Action.TOGGLE_LIKE) }
-                            TransportButton(Icons.Rounded.Lyrics, "Lyrics", onClick = onLyrics)
-                            TransportButton(Icons.Rounded.Shuffle, if (state.shuffleEnabled) "Shuffle on" else "Shuffle off", state.shuffleEnabled) {
-                                onAction(PlaybackCommand.Action.TOGGLE_SHUFFLE)
+                        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp, start = 34.dp, end = 34.dp)
+                            .clickable { if (!connected && !outputOnWatch) onRetry() else onLyrics() },
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (!connected && !outputOnWatch) {
+                                Text("Phone not connected", style = MaterialTheme.typography.labelMedium, color = onSurface.copy(alpha = 0.85f))
+                                Text("Tap to retry", style = MaterialTheme.typography.labelSmall, color = onSurface.copy(alpha = 0.6f))
+                            } else {
+                                Text(lyricLine, style = MaterialTheme.typography.bodySmall, color = onSurface.copy(alpha = if (activeLine >= 0) 0.95f else 0.7f),
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
                         }
                     }
+                }
+                // Page two: everything else.
+                if (outputOnWatch && !playbackError.isNullOrBlank()) {
+                    item { WatchAction("Playback error", playbackError) { onAction(PlaybackCommand.Action.PLAY) } }
+                }
+                if (active && state.songId != null) {
                     item {
                         ControlRow {
                             TransportButton(if (state.repeatMode == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 when (state.repeatMode) { 1 -> "Repeat one"; 2 -> "Repeat all"; else -> "Repeat off" }, state.repeatMode != 0) {
                                 onAction(PlaybackCommand.Action.CYCLE_REPEAT)
                             }
-                            TransportButton(Icons.Rounded.VolumeDown, "Volume down") { onAdjustVolume(-0.05f) }
-                            TransportButton(Icons.Rounded.VolumeUp, "Volume up") { onAdjustVolume(0.05f) }
+                            TransportButton(Icons.Rounded.Shuffle, if (state.shuffleEnabled) "Shuffle on" else "Shuffle off", state.shuffleEnabled) {
+                                onAction(PlaybackCommand.Action.TOGGLE_SHUFFLE)
+                            }
+                            TransportButton(if (state.isLiked) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                                if (state.isLiked) "Unlike" else "Like", state.isLiked) { onAction(PlaybackCommand.Action.TOGGLE_LIKE) }
+                        }
+                    }
+                    item {
+                        ControlRow {
+                            TransportButton(Icons.Rounded.VolumeDown, "Volume down") {
+                                volume = (volume - 0.05f).coerceIn(0f, 1f); onAdjustVolume(-0.05f)
+                            }
+                            Text("${(volume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = onSurface,
+                                modifier = Modifier.widthIn(min = 44.dp), textAlign = TextAlign.Center)
+                            TransportButton(Icons.Rounded.VolumeUp, "Volume up") {
+                                volume = (volume + 0.05f).coerceIn(0f, 1f); onAdjustVolume(0.05f)
+                            }
                         }
                     }
                 }
                 item { WatchAction("Queue", onClick = onQueue) }
+                item {
+                    WatchAction(
+                        if (outputOnWatch) "Back to phone" else "Detach from phone",
+                        if (outputOnWatch) "Play on your phone again" else "Play on this watch by itself",
+                        onToggleOutput,
+                    )
+                }
             }
         }
+    }
+}
+
+/** Play/pause in the middle of a progress ring; tapping the ring seeks. */
+@Composable
+private fun PlayRing(progress: Float, playing: Boolean, buffering: Boolean, enabled: Boolean, durationMs: Long,
+    onSeekTo: (Long) -> Unit, onToggle: () -> Unit) {
+    val track = Color.White.copy(alpha = 0.22f)
+    val accent = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().pointerInput(durationMs, enabled) {
+            detectTapGestures { tap ->
+                if (!enabled || durationMs <= 0L) return@detectTapGestures
+                val dx = tap.x - size.width / 2f
+                val dy = tap.y - size.height / 2f
+                var turn = atan2(dx, -dy) / (2f * PI.toFloat())
+                if (turn < 0f) turn += 1f
+                onSeekTo((turn * durationMs).toLong().coerceIn(0L, durationMs))
+            }
+        }) {
+            val stroke = 5.dp.toPx()
+            val inset = stroke / 2
+            val arc = Size(size.width - stroke, size.height - stroke)
+            drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(stroke))
+            drawArc(accent, -90f, 360f * progress, false, Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        FilledIconButton(onClick = onToggle, enabled = enabled, modifier = Modifier.size(64.dp)) {
+            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playing) "Pause" else "Play", modifier = Modifier.size(34.dp))
+        }
+    }
+}
+
+@Composable
+private fun SideButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp)) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(30.dp))
     }
 }
 

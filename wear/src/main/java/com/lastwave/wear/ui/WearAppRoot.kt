@@ -39,6 +39,28 @@ fun WearAppRoot(app: WearApp) {
         }
     }
 
+    // Lyrics: ask the phone first (when it is the one playing), and fall back to the web (LRCLIB) when it can't help,
+    // is out of reach, or the watch is playing by itself.
+    val lyricsTried = androidx.compose.runtime.remember { mutableSetOf<String>() }
+    fun requestLyrics(position: Long) {
+        val songId = state.songId ?: return
+        scope.launch {
+            val askPhone = connected && !outputOnWatch
+            if (askPhone) {
+                app.syncClient.requestLyrics(songId, state.title, state.artist, state.album.ifBlank { null },
+                    (state.durationMs / 1000).toInt().takeIf { it > 0 }, position)
+            }
+            val cached = app.repository.lyricsCache.value[songId]
+            val useful = cached != null && (cached.lines.isNotEmpty() || !cached.plainLyrics.isNullOrBlank() || cached.isInstrumental)
+            if (useful || !lyricsTried.add(songId)) return@launch
+            if (askPhone) kotlinx.coroutines.delay(3500)
+            val now = app.repository.lyricsCache.value[songId]
+            if (now != null && (now.lines.isNotEmpty() || !now.plainLyrics.isNullOrBlank() || now.isInstrumental)) return@launch
+            app.webLyrics.fetch(songId, state.title, state.artist, state.album.ifBlank { null },
+                (state.durationMs / 1000).toInt().takeIf { it > 0 })?.let { app.repository.updateLyrics(it) }
+        }
+    }
+
     fun command(value: PlaybackCommand) {
         if (!outputOnWatch) {
             scope.launch { app.syncClient.sendCommand(value) }
@@ -110,6 +132,7 @@ fun WearAppRoot(app: WearApp) {
                     onSeekTo = { position -> command(PlaybackCommand(PlaybackCommand.Action.SEEK, positionMs = position, songId = state.songId)) },
                     onAdjustVolume = ::adjustVolume,
                     onLyrics = { nav.navigate("lyrics") }, onQueue = { nav.navigate("queue") },
+                    lyrics = lyrics[state.songId.orEmpty()], onRequestLyrics = ::requestLyrics,
                     playbackError = if (outputOnWatch) playbackError else null)
             }
             composable("playlists") {
@@ -163,10 +186,7 @@ fun WearAppRoot(app: WearApp) {
             composable("lyrics") {
                 val songId = state.songId.orEmpty()
                 LyricsScreen(state, lyrics[songId], connected, onRetry = retry,
-                    onRequestLyrics = { position -> scope.launch {
-                        app.syncClient.requestLyrics(songId, state.title, state.artist,
-                            state.album.ifBlank { null }, (state.durationMs / 1000).toInt().takeIf { it > 0 }, position)
-                    } },
+                    onRequestLyrics = ::requestLyrics,
                     onSeekTo = { position -> command(PlaybackCommand(PlaybackCommand.Action.SEEK,
                         positionMs = position, songId = state.songId)) },
                     outputOnWatch = outputOnWatch,
