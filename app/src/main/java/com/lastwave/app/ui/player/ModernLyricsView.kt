@@ -192,6 +192,8 @@ fun ModernLyricsPanel(
     onSelectLyricsProvider: ((LyricsProvider) -> Unit)? = null,
     onTryAnotherLyricsSource: (() -> Unit)? = null,
     resolvedArtworkUrl: String? = null,
+    /** Title (and artist) take the sync badge's place, because the header above now shows the sync type. */
+    badgeShowsTrack: Boolean = false,
 ) {
     val playerForeground = LocalPlayerForeground.current
     val track = state.current ?: return
@@ -493,6 +495,9 @@ fun ModernLyricsPanel(
                             val wordSyncLabel = stringResource(R.string.ly_word_sync)
                             val lineSyncLabel = stringResource(R.string.ly_line_sync)
                             val syncLabel = if (isWordSynced) wordSyncLabel else lineSyncLabel
+                            val badgeText = if (!badgeShowsTrack) syncLabel else if (isFullscreen) track.title else "${track.title} \u00B7 ${track.artist}"
+                            // Fades with the floating buttons.
+                            val badgeAlpha by androidx.compose.animation.core.animateFloatAsState(if (controlsVisible) 1f else 0f, label = "lyricsBadgeAlpha")
                             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
                                 Column(
                                     modifier = Modifier
@@ -502,7 +507,8 @@ fun ModernLyricsPanel(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(bottom = 6.dp),
+                                            .graphicsLayer { alpha = badgeAlpha }
+                                            .padding(start = 24.dp, end = 24.dp, bottom = 6.dp),
                                         horizontalArrangement = Arrangement.Center,
                                     ) {
                                         Surface(
@@ -511,7 +517,9 @@ fun ModernLyricsPanel(
                                             contentColor = playerForeground.copy(alpha = 0.92f),
                                         ) {
                                             Text(
-                                                text = syncLabel,
+                                                text = badgeText,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     letterSpacing = 0.6.sp,
                                                     fontWeight = FontWeight.SemiBold,

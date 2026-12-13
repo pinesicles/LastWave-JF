@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Check
@@ -420,6 +421,24 @@ internal fun ModernLyricsControls(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (isFullscreen) {
+                val voice = com.lastwave.app.ui.voice.rememberVoice()
+                androidx.compose.runtime.LaunchedEffect(voice.reply) {
+                    voice.reply?.let { android.widget.Toast.makeText(textContext, it, android.widget.Toast.LENGTH_SHORT).show() }
+                }
+                IconButton(
+                    onClick = hapticClick(action = voice.listen),
+                    enabled = controlsVisible,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.FloatingControls)
+                        .background(liquidGlassContainerColor(if (voice.listening) primaryColor.copy(alpha = 0.35f) else playerForeground.copy(alpha = 0.14f))),
+                ) {
+                    Icon(Icons.Rounded.Mic, "Voice control", Modifier.size(24.dp), tint = playerForeground.copy(alpha = 0.90f))
+                }
+                Spacer(Modifier.width(10.dp))
+            }
             if (onToggleFullscreen != null) {
                 val playerInteraction = remember { MutableInteractionSource() }
                 val isPlayerPressed by playerInteraction.collectIsPressedAsState()

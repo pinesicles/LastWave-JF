@@ -1519,7 +1519,11 @@ internal fun FullPlayer(
                                 )
                                 Text(
                                     if (currentTab == FullPlayerTab.LYRICS) {
-                                        textContext.getString(R.string.set_clarity_row, (track.title).toString(), (track.artist).toString())
+                                        // The title and artist moved down into the lyrics; this line says how the lyrics are synced.
+                                        (lyricsState as? LyricsUiState.Success)
+                                            ?.takeIf { it.isSynced && it.lines.isNotEmpty() && !it.isInstrumental }
+                                            ?.let { textContext.getString(if (it.isWordSynced || it.lines.any { l -> l.hasSyllables }) R.string.ly_word_sync else R.string.ly_line_sync) }
+                                            ?: textContext.getString(R.string.set_clarity_row, (track.title).toString(), (track.artist).toString())
                                     } else {
                                         state.sourceLabel.takeIf { it.isNotBlank() } ?: "LastWave"
                                     },
@@ -1734,6 +1738,7 @@ internal fun FullPlayer(
                                         }
                                     },
                                     isFullscreen = lyricsFullscreen,
+                                    badgeShowsTrack = currentTab == FullPlayerTab.LYRICS || lyricsFullscreen,
                                     onOpenLyricsOffset = { showLyricsOffsetDialog = true },
                                     primaryColor = ambientColor,
                                     secondaryColor = ambientColor,
