@@ -531,7 +531,11 @@ internal fun FullPlayer(
         }
     }
     var showTrackMenu by remember(track.videoId, track.title) { mutableStateOf(false) }
-    val showHeader = !lyricsFullscreen &&
+    JwPlayerPrefs.init(androidx.compose.ui.platform.LocalContext.current)
+    // Clean view: a background tap reveals the normal UI; turning it on or off starts clean again.
+    var cleanRevealed by remember(JwPlayerPrefs.cleanView) { mutableStateOf(false) }
+    val clean = JwPlayerPrefs.cleanView && !cleanRevealed && currentTab == FullPlayerTab.NOW_PLAYING
+    val showHeader = !lyricsFullscreen && !clean &&
         (currentTab != FullPlayerTab.LYRICS || lyricsControlsVisible || showLyricsOffsetDialog || showTrackMenu) &&
         (currentTab != FullPlayerTab.NOW_PLAYING || headerControlsVisible)
     val hiddenSystemBars = when {
@@ -541,7 +545,6 @@ internal fun FullPlayer(
         else -> 0
     }
     val view = LocalView.current
-    JwPlayerPrefs.init(androidx.compose.ui.platform.LocalContext.current)
     // JellyWave: white status icons over the player's dark, colourful background; the theme's setting comes back on leaving.
     DisposableEffect(view) {
         val controller = (view.context as? android.app.Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
@@ -1415,6 +1418,15 @@ internal fun FullPlayer(
             Column(
                 Modifier
                     .fillMaxSize()
+                    // Taps on buttons are consumed by them, and a swipe is not a tap, so only the bare background toggles.
+                    .pointerInput(JwPlayerPrefs.cleanView, currentTab) {
+                        if (JwPlayerPrefs.cleanView && currentTab == FullPlayerTab.NOW_PLAYING) {
+                            androidx.compose.foundation.gestures.detectTapGestures {
+                                cleanRevealed = !cleanRevealed
+                                if (cleanRevealed) headerControlsInteraction++
+                            }
+                        }
+                    }
                     .windowInsetsPadding(
                         // Keep artwork steady when only the status bar follows the header timeout.
                         (if (lyricsFullscreen || videoFullscreenActive) WindowInsets.safeDrawing
@@ -2253,7 +2265,7 @@ internal fun FullPlayer(
                                         }
                                     }
                                     }
-                                    val showMiniLyricsSlot = nowPlayingMiniLyricsEnabled && !playerLyricsActive
+                                    val showMiniLyricsSlot = nowPlayingMiniLyricsEnabled && !playerLyricsActive && !clean
                                     Spacer(Modifier.height(if (showMiniLyricsSlot) 4.dp else 8.dp))
                                     Column(
                                         modifier = Modifier
@@ -2344,7 +2356,7 @@ internal fun FullPlayer(
                                             }
                                             // JellyWave: genre tag; opens the genre page.
                                             Spacer(Modifier.height(6.dp))
-                                            com.lastwave.app.ui.genre.GenreTag(track, playerForeground)
+                                            if (!clean) com.lastwave.app.ui.genre.GenreTag(track, playerForeground)
                                         }
 
                                         Spacer(Modifier.width(12.dp))
@@ -2393,7 +2405,7 @@ internal fun FullPlayer(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                PlayerLikeButton(
+                                                if (!clean) PlayerLikeButton(
                                                     liked = isLiked,
                                                     onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onHeartClick),
                                                     size = 48.dp,
@@ -2409,7 +2421,10 @@ internal fun FullPlayer(
                                                 val lyricsContent = LocalPlayerButtonContent.current
                                                 LiquidGlassSurface(
                                                     glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = lyricsInteraction),
-                                                    onClick = hapticClick { onPlayerLyricsChange(true) },
+                                                    onClick = hapticClick {
+                                                        // Clean view goes straight to full-screen lyrics (same hand-off the voice command uses).
+                                                        if (clean) { voiceControl.fullLyricsPending.value = true; onTabChange(FullPlayerTab.LYRICS) } else onPlayerLyricsChange(true)
+                                                    },
                                                     interactionSource = lyricsInteraction,
                                                     shape = CircleShape,
                                                     color = liquidGlassContainerColor(lyricsContainer ?: playerForeground.copy(alpha = 0.14f)),
@@ -2431,7 +2446,7 @@ internal fun FullPlayer(
                                                         )
                                                     }
                                                 }
-                                                com.lastwave.app.ui.connect.BackToPhoneButton()
+                                                if (!clean) com.lastwave.app.ui.connect.BackToPhoneButton()
                                             }
                                         }
                                     }
@@ -2450,12 +2465,12 @@ internal fun FullPlayer(
                                         tertiaryColor = ambientColor,
                                         telemetry = state.deckBlendTelemetry,
                                     )
-                                    if (JwPlayerPrefs.djBar == "seek") {
+                                    if (JwPlayerPrefs.djBar == "seek" && !clean) {
                                         Spacer(Modifier.height(10.dp))
                                         com.lastwave.app.ui.dj.DjStrip(player, onOpen = { showDj = true })
                                     }
                                     Spacer(Modifier.height(0.dp))
-                                    AppleMusicQualityBadge(
+                                    if (!clean) AppleMusicQualityBadge(
                                         state = state,
                                         signalPath = signalPath,
                                         isTranslucent = isControlsTranslucent || (showFullBleed && currentTab == FullPlayerTab.NOW_PLAYING),
@@ -2467,12 +2482,12 @@ internal fun FullPlayer(
                                     Spacer(Modifier.height(6.dp))
                                     MainControls(state, player, isTranslucent = isControlsTranslucent, design = nowPlayingDesign)
                                     }
-                                    if (JwPlayerPrefs.djBar == "controls") {
+                                    if (JwPlayerPrefs.djBar == "controls" && !clean) {
                                         Spacer(Modifier.height(14.dp))
                                         com.lastwave.app.ui.dj.DjStrip(player, onOpen = { showDj = true })
                                     }
                                     Spacer(Modifier.height(14.dp))
-                                    PlayerUtilityControls(
+                                    if (!clean) PlayerUtilityControls(
                                         state = state,
                                         player = player,
                                         isTranslucent = isControlsTranslucent,
@@ -2554,6 +2569,14 @@ internal fun FullPlayer(
         androidx.compose.runtime.CompositionLocalProvider(
             com.lastwave.app.ui.common.LocalCanvasToggle provides com.lastwave.app.ui.common.CanvasToggle(canvasEnabled) { canvasToggleVm.set(!canvasEnabled) },
         ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.lastwave.app.ui.common.LocalJellyExtraRows provides listOf(
+                com.lastwave.app.ui.common.JellyMenuRow(
+                    androidx.compose.material.icons.Icons.Filled.VisibilityOff,
+                    if (JwPlayerPrefs.cleanView) "Turn clean view off" else "Turn clean view on",
+                ) { JwPlayerPrefs.saveCleanView(!JwPlayerPrefs.cleanView) },
+            ),
+        ) {
         TrackContextMenuSheet(
             target = TrackMenuTarget.Track(track.title, track.artist, ""),
             capabilities = TrackMenuCapabilities(
@@ -2572,6 +2595,7 @@ internal fun FullPlayer(
                 syncedVideoVm.setVideoActive(true)
             },
         )
+        }
         }
     }
 

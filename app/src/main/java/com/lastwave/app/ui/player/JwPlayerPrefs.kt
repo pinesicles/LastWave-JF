@@ -29,6 +29,9 @@ object JwPlayerPrefs {
     /** A flag button in the Now Playing header to mark the song for review (wrong cover, audio problem...). */
     var reviewButton by mutableStateOf(true); private set
 
+    /** Now Playing shows only cover, title, artist, progress, controls and a lyrics button; a tap on the background brings the rest back. */
+    var cleanView by mutableStateOf(false); private set
+
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("jw_player", Context.MODE_PRIVATE)
@@ -42,6 +45,7 @@ object JwPlayerPrefs {
         lyricsOnlyTap = p.getBoolean("lyrics_only_tap", false)
         askDownloadQuality = p.getBoolean("ask_dl_quality", false)
         reviewButton = p.getBoolean("review_button", true)
+        cleanView = p.getBoolean("clean_view", false)
     }
 
     fun saveFluidHeader(v: Boolean) { fluidHeader = v; prefs?.edit()?.putBoolean("fluid_header", v)?.apply() }
@@ -52,5 +56,6 @@ object JwPlayerPrefs {
     fun saveAskDownloadQuality(v: Boolean) { askDownloadQuality = v; prefs?.edit()?.putBoolean("ask_dl_quality", v)?.apply() }
     fun saveLyricsOnlyTap(v: Boolean) { lyricsOnlyTap = v; prefs?.edit()?.putBoolean("lyrics_only_tap", v)?.apply() }
     fun saveReviewButton(v: Boolean) { reviewButton = v; prefs?.edit()?.putBoolean("review_button", v)?.apply() }
+    fun saveCleanView(v: Boolean) { cleanView = v; prefs?.edit()?.putBoolean("clean_view", v)?.apply() }
     fun saveDjBar(v: String) { djBar = v; prefs?.edit()?.putString("dj_bar", v)?.apply() }
 }
