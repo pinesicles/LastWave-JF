@@ -8,6 +8,7 @@ import com.lastwave.app.playback.PlayableTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -230,17 +231,70 @@ class LyricMeaning @Inject constructor(
     fun savedViaGemini(t: PlayableTrack): Boolean = savedRaw(t)?.startsWith(GEMINI_MARK) == true
 
     /** [extra]: what others wrote about the song (Genius story, annotations), when available. */
-    suspend fun explain(t: PlayableTrack, text: String, extra: String?): String? = withContext(Dispatchers.Default) {
+    suspend fun explain(
+        t: PlayableTrack, text: String, extra: String?,
+        useGemini: Boolean = true, useDevice: Boolean = true,
+        // Preloading must not touch what the open card shows (errors, who wrote it).
+        quiet: Boolean = false,
+    ): String? = withContext(Dispatchers.Default) {
+        val keptError = _error.value
         _error.value = null
-        val g = if (geminiKey.isNotBlank()) askGemini(t, text, extra) else null to null
+        val g = if (useGemini && geminiKey.isNotBlank()) askGemini(t, text, extra) else null to null
         val online = g.first
         val geminiError = g.second
-        lastViaGemini = online != null
-        val out = online ?: if (_enabled.value && _installed.value) onDevice(t, text, extra) else null
+        if (!quiet) lastViaGemini = online != null
+        val out = online ?: if (useDevice && _enabled.value && _installed.value) onDevice(t, text, extra) else null
         // Never hide why Gemini failed just because the phone model answered instead.
-        if (online == null && geminiError != null) _error.value = if (out != null) "$geminiError Showing the phone model\u2019s answer instead." else geminiError
+        if (quiet) _error.value = keptError
+        else if (online == null && geminiError != null) _error.value = if (out != null) "$geminiError Showing the phone model\u2019s answer instead." else geminiError
         else if (out == null && _error.value == null) _error.value = "Couldn\u2019t explain this one."
         out?.takeIf { it.isNotBlank() }?.also { runCatching { answerFile(t).writeText(if (online != null) GEMINI_MARK + it else it) } }
+    }
+
+    // Preloading for songs about to play. Wi-Fi is on by default; mobile data and the phone model (offline only) are opt-in.
+    var preloadWifi: Boolean
+        get() = prefs.getBoolean("preload_wifi", true)
+        set(v) { prefs.edit().putBoolean("preload_wifi", v).apply() }
+    var preloadData: Boolean
+        get() = prefs.getBoolean("preload_data", false)
+        set(v) { prefs.edit().putBoolean("preload_data", v).apply() }
+    var preloadDevice: Boolean
+        get() = prefs.getBoolean("preload_device", false)
+        set(v) { prefs.edit().putBoolean("preload_device", v).apply() }
+
+    private val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    private var preloadJob: kotlinx.coroutines.Job? = null
+    private val noLyrics = HashSet<String>()
+
+    /** 0 = offline, 1 = online on an unmetered network (Wi-Fi), 2 = online on a metered one (mobile data). */
+    private fun netKind(): Int {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return 0
+        val c = cm.getNetworkCapabilities(cm.activeNetwork ?: return 0) ?: return 0
+        if (!c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) || !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return 0
+        return if (c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) 1 else 2
+    }
+
+    /** Explains the playing song and the next few in the queue in the background, so the card is already filled when opened. */
+    fun preloadAround(queue: List<PlayableTrack>, index: Int) {
+        if (!preloadWifi && !preloadData && !preloadDevice) return
+        preloadJob?.cancel()
+        preloadJob = appScope.launch {
+            for (t in queue.drop(index.coerceAtLeast(0)).take(4)) {
+                ensureActive()
+                val key = "${t.artist}|${t.title}"
+                if (saved(t) != null || key in noLyrics) continue
+                val net = netKind()
+                val viaGemini = hasGemini.value && ((net == 1 && preloadWifi) || (net == 2 && preloadData))
+                val viaPhone = net == 0 && preloadDevice && ready
+                if (!viaGemini && !viaPhone) continue
+                val text = kotlinx.coroutines.withTimeoutOrNull(30_000) { lyricsOf(t) }
+                if (text == null) { noLyrics += key; continue }
+                explain(t, text, null, useGemini = viaGemini, useDevice = viaPhone, quiet = true)
+                // A failed Gemini call is usually the free-tier limit: stop until the next song instead of hammering it.
+                if (saved(t) == null && viaGemini) break
+                kotlinx.coroutines.delay(4_000)
+            }
+        }
     }
 
     /** Pair(answer, null) on success; Pair(null, reason) when Gemini can't be used (the caller then falls back to the phone model). */

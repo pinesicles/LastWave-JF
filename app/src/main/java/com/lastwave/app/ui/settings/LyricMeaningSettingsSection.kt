@@ -8,6 +8,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +64,31 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
             label = { Text("Gemini model") }, maxLines = 1,
             supportingText = { Text("Google renames models often. If you see \u201cdoesn\u2019t know the model\u201d, check the current free model names in AI Studio.") },
         )
+        if (geminiKey.isNotBlank() || (enabled && installed)) {
+            SectionLabel("Get ready for the next songs")
+            var wifi by remember { mutableStateOf(m.preloadWifi) }
+            var data by remember { mutableStateOf(m.preloadData) }
+            var phone by remember { mutableStateOf(m.preloadDevice) }
+            SettingsGroup(rowCount = 3) { index, position ->
+                when (index) {
+                    0 -> SettingsToggleCard(
+                        icon = Icons.Filled.Wifi, iconContainer = primary, iconTint = onPrimary,
+                        title = "Explain queued songs on Wi-Fi", subtitle = "Writes the meaning of the playing and next songs with Gemini, so it is ready when you open it.",
+                        checked = wifi, onCheckedChange = { wifi = it; m.preloadWifi = it }, position = position,
+                    )
+                    1 -> SettingsToggleCard(
+                        icon = Icons.Filled.SignalCellularAlt, iconContainer = primary, iconTint = onPrimary,
+                        title = "Also on mobile data", subtitle = "Uses a little data and your Gemini free allowance.",
+                        checked = data, onCheckedChange = { data = it; m.preloadData = it }, position = position,
+                    )
+                    else -> SettingsToggleCard(
+                        icon = Icons.Filled.PhoneAndroid, iconContainer = primary, iconTint = onPrimary,
+                        title = "On this phone when offline", subtitle = "Uses the phone model. Slow and uses battery, so only while offline.",
+                        checked = phone, onCheckedChange = { phone = it; m.preloadDevice = it }, position = position,
+                    )
+                }
+            }
+        }
         SectionLabel("Lyric meaning on this phone")
         SettingsGroup(rowCount = if (installed) 2 else 1) { index, position ->
             when (index) {
