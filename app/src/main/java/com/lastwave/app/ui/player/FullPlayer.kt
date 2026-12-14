@@ -93,6 +93,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.geometry.CornerRadius
@@ -1421,7 +1422,7 @@ internal fun FullPlayer(
                     // Taps on buttons are consumed by them, and a swipe is not a tap, so only the bare background toggles.
                     .pointerInput(JwPlayerPrefs.cleanView, currentTab) {
                         if (JwPlayerPrefs.cleanView && currentTab == FullPlayerTab.NOW_PLAYING) {
-                            androidx.compose.foundation.gestures.detectTapGestures {
+                            detectTapGestures {
                                 cleanRevealed = !cleanRevealed
                                 if (cleanRevealed) headerControlsInteraction++
                             }
@@ -2572,7 +2573,7 @@ internal fun FullPlayer(
         androidx.compose.runtime.CompositionLocalProvider(
             com.lastwave.app.ui.common.LocalJellyExtraRows provides listOf(
                 com.lastwave.app.ui.common.JellyMenuRow(
-                    androidx.compose.material.icons.Icons.Filled.VisibilityOff,
+                    androidx.compose.material.icons.Icons.Filled.SmartDisplay,
                     if (JwPlayerPrefs.cleanView) "Turn clean view off" else "Turn clean view on",
                 ) { JwPlayerPrefs.saveCleanView(!JwPlayerPrefs.cleanView) },
             ),
