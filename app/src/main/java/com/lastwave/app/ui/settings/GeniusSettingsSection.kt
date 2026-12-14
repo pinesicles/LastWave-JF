@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,7 +32,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class GeniusViewModel @Inject constructor(val client: GeniusClient) : ViewModel()
+class GeniusViewModel @Inject constructor(val client: GeniusClient, val behind: com.lastwave.app.data.behind.BehindRepository) : ViewModel()
 
 /** Genius token for lyric annotations in "Behind the song". */
 @Composable
@@ -40,7 +42,24 @@ fun GeniusSettingsSection(vm: GeniusViewModel = hiltViewModel()) {
     val primary = MaterialTheme.colorScheme.primaryContainer
     val onPrimary = MaterialTheme.colorScheme.onPrimaryContainer
 
+    var wifi by remember { mutableStateOf(vm.behind.preloadWifi) }
+    var data by remember { mutableStateOf(vm.behind.preloadData) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("Song story")
+        SettingsGroup(rowCount = 2) { index, position ->
+            when (index) {
+                0 -> SettingsToggleCard(
+                    icon = Icons.Filled.Wifi, iconContainer = primary, iconTint = onPrimary,
+                    title = "Get the story ready on Wi-Fi", subtitle = "Looks up credits and the story of the playing and next songs, so Behind the song opens instantly and offline.",
+                    checked = wifi, onCheckedChange = { wifi = it; vm.behind.preloadWifi = it }, position = position,
+                )
+                else -> SettingsToggleCard(
+                    icon = Icons.Filled.SignalCellularAlt, iconContainer = primary, iconTint = onPrimary,
+                    title = "Also on mobile data", subtitle = "A few small requests per song.",
+                    checked = data, onCheckedChange = { data = it; vm.behind.preloadData = it }, position = position,
+                )
+            }
+        }
         SectionLabel("Genius")
         SettingsGroup(rowCount = if (connected) 2 else 1) { index, position ->
             when (index) {

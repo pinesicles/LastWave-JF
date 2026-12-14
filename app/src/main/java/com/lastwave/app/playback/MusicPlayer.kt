@@ -1434,6 +1434,7 @@ class MusicPlayer @Inject constructor(
                 updateBitPerfectState()
                 enrichUpcomingQueue(currentIndex)
                 if (currentTrack.mediaType != MediaType.PODCAST_EPISODE) com.lastwave.app.data.behind.LyricMeaning.get(appContext).preloadAround(currentQueue, currentIndex)
+                if (currentTrack.mediaType != MediaType.PODCAST_EPISODE) com.lastwave.app.data.behind.BehindRepository.preload(appContext, currentQueue, currentIndex)
                 scheduleDeferredRecommendations()
                 if (player.repeatMode != Player.REPEAT_MODE_ONE && _state.value.repeatMode != Player.REPEAT_MODE_ONE) {
                     val nextIndex = nextQueueIndex(currentIndex)

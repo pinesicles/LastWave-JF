@@ -266,14 +266,6 @@ class LyricMeaning @Inject constructor(
     private var preloadJob: kotlinx.coroutines.Job? = null
     private val noLyrics = HashSet<String>()
 
-    /** 0 = offline, 1 = online on an unmetered network (Wi-Fi), 2 = online on a metered one (mobile data). */
-    private fun netKind(): Int {
-        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return 0
-        val c = cm.getNetworkCapabilities(cm.activeNetwork ?: return 0) ?: return 0
-        if (!c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) || !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return 0
-        return if (c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) 1 else 2
-    }
-
     /** Explains the playing song and the next few in the queue in the background, so the card is already filled when opened. */
     fun preloadAround(queue: List<PlayableTrack>, index: Int) {
         if (!preloadWifi && !preloadData && !preloadDevice) return
@@ -283,7 +275,7 @@ class LyricMeaning @Inject constructor(
                 ensureActive()
                 val key = "${t.artist}|${t.title}"
                 if (saved(t) != null || key in noLyrics) continue
-                val net = netKind()
+                val net = netKind(context)
                 val viaGemini = hasGemini.value && ((net == 1 && preloadWifi) || (net == 2 && preloadData))
                 val viaPhone = net == 0 && preloadDevice && ready
                 if (!viaGemini && !viaPhone) continue

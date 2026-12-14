@@ -12,6 +12,8 @@ import com.lastwave.app.playback.PlayableTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -67,6 +69,32 @@ class BehindRepository @Inject constructor(
     private val dir = File(context.filesDir, "behind").apply { mkdirs() }
     private val mbMutex = Mutex()
     @Volatile private var lastMb = 0L
+
+    // Preloading the story of the playing and next songs. Wi-Fi on by default; mobile data is opt-in.
+    private val prefs = context.getSharedPreferences("jw_behind", Context.MODE_PRIVATE)
+    var preloadWifi: Boolean
+        get() = prefs.getBoolean("preload_wifi", true)
+        set(v) { prefs.edit().putBoolean("preload_wifi", v).apply() }
+    var preloadData: Boolean
+        get() = prefs.getBoolean("preload_data", false)
+        set(v) { prefs.edit().putBoolean("preload_data", v).apply() }
+    private val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private var preloadJob: kotlinx.coroutines.Job? = null
+
+    fun preloadAround(queue: List<PlayableTrack>, index: Int) {
+        if (!preloadWifi && !preloadData) return
+        preloadJob?.cancel()
+        preloadJob = appScope.launch {
+            for (t in queue.drop(index.coerceAtLeast(0)).take(4)) {
+                ensureActive()
+                val net = netKind(context)
+                if (!((net == 1 && preloadWifi) || (net == 2 && preloadData))) return@launch
+                // load() answers from the saved copy when it is fresh, so only new songs cost a request.
+                load(t)
+                kotlinx.coroutines.delay(1_500)
+            }
+        }
+    }
 
     /** Saved result if there is one (any age), without touching the network. */
     suspend fun cached(t: PlayableTrack): Behind? = withContext(Dispatchers.IO) { read(file(t)) }
@@ -330,10 +358,18 @@ class BehindRepository @Inject constructor(
         )
     }.getOrNull()
 
-    private companion object {
-        const val MB = "https://musicbrainz.org/ws/2"
-        const val UA = "JellyWave/1.0 (https://github.com/pinesicles/LastWave-JF)"
-        const val DAY = 86_400_000L
-        val ROLE_ORDER = listOf("Performed by", "Written by", "Lyrics by", "Composed by", "Arranged by", "Produced by", "Mixed by", "Engineered by", "Mastered by", "Vocals", "Instruments", "Conducted by")
+    @dagger.hilt.EntryPoint
+    @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+    interface Entry { fun behind(): BehindRepository }
+
+    companion object {
+        /** For code outside Hilt (the player): preloads the story of the playing and next songs. */
+        fun preload(c: Context, queue: List<PlayableTrack>, index: Int) =
+            dagger.hilt.android.EntryPointAccessors.fromApplication(c.applicationContext, Entry::class.java).behind().preloadAround(queue, index)
+
+        private const val MB = "https://musicbrainz.org/ws/2"
+        private const val UA = "JellyWave/1.0 (https://github.com/pinesicles/LastWave-JF)"
+        private const val DAY = 86_400_000L
+        private val ROLE_ORDER = listOf("Performed by", "Written by", "Lyrics by", "Composed by", "Arranged by", "Produced by", "Mixed by", "Engineered by", "Mastered by", "Vocals", "Instruments", "Conducted by")
     }
 }
