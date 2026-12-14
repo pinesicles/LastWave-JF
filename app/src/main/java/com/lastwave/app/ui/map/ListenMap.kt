@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -159,6 +160,10 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
     var cluster by remember { mutableStateOf<List<MapPlay>?>(null) }
     var track by remember { mutableStateOf<MapPlay?>(null) }
     val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
+    var tripsMode by remember { mutableStateOf(false) }
+    var tripId by remember { mutableStateOf<Long?>(null) }
+    val trips by com.lastwave.app.data.trips.JwTrips.trips.collectAsState()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { com.lastwave.app.data.trips.JwTrips.load(context) } }
 
     LaunchedEffect(plays) {
         val first = plays?.firstOrNull() ?: return@LaunchedEffect
@@ -215,7 +220,19 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
                 drawImage(bmp, dstOffset = IntOffset(Math.round(sx), Math.round(sy)), dstSize = IntSize(Math.ceil(ts).toInt() + 1, Math.ceil(ts).toInt() + 1))
             }
         }
-        clusters.forEach { c ->
+        if (tripsMode) Canvas(Modifier.fillMaxSize()) {
+            trips.forEach { t ->
+                val on = t.id == tripId
+                val path = androidx.compose.ui.graphics.Path()
+                t.pts.forEachIndexed { i, p ->
+                    val x = ((wx(p.lng) - cfx) * worldPx + w / 2.0).toFloat(); val y = ((wy(p.lat) - cfy) * worldPx + h / 2.0).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, if (on) Color(0xFFE53935) else Color(0xFF1E88E5).copy(alpha = 0.65f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (on) 6.dp else 4.dp).toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+        }
+        if (!tripsMode) clusters.forEach { c ->
             val cover = c.plays.firstOrNull { !it.artwork.isNullOrBlank() }?.artwork
             val half = with(density) { 26.dp.toPx() }.toInt()
             Box(
@@ -232,7 +249,8 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
         }
 
         Row(Modifier.statusBarsPadding().padding(8.dp).align(Alignment.TopStart).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Where you listen", fontWeight = FontWeight.SemiBold)
+            Text(if (tripsMode) "Trips" else "Where you listen", fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = { tripsMode = !tripsMode; tripId = null; cluster = null; track = null }) { Text(if (tripsMode) "Plays" else "Trips") }
             TextButton(onClick = onDismiss) { Text("Close") }
         }
         Column(Modifier.align(Alignment.CenterEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -241,11 +259,25 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
             }
         }
         Text(MapSettings.credit(context), fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color.White.copy(alpha = 0.7f)).padding(horizontal = 4.dp), color = Color.Black)
-        if (plays != null && plays!!.isEmpty()) Surface(Modifier.align(Alignment.Center).padding(32.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        if (!tripsMode && plays != null && plays!!.isEmpty()) Surface(Modifier.align(Alignment.Center).padding(32.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text("No located plays yet. Turn on \"Where you listen\" in Settings > What it learned, and plays from then on appear here.", Modifier.padding(20.dp))
         }
 
-        val sheetPlays = cluster
+        if (tripsMode) com.lastwave.app.ui.map.TripsPanel(
+            tripId,
+            onSelect = { t ->
+                tripId = t?.id
+                if (t != null) {
+                    // Fit the trip: centre on its bounding box and zoom until it spans about 60% of the view.
+                    val xs = t.pts.map { wx(it.lng) }; val ys = t.pts.map { wy(it.lat) }
+                    cfx = (xs.min() + xs.max()) / 2; cfy = (ys.min() + ys.max()) / 2
+                    fun fit(px: Int, span: Double) = if (span <= 1e-9) 18.0 else ln(0.6 * px / (256.0 * span)) / ln(2.0)
+                    zoom = minOf(fit(w, xs.max() - xs.min()), fit(h, ys.max() - ys.min())).coerceIn(2.0, 18.0)
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        val sheetPlays = if (tripsMode) null else cluster
         if (sheetPlays != null) Surface(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 380.dp).navigationBarsPadding(),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
