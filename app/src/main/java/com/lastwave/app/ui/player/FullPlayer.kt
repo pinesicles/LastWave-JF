@@ -188,6 +188,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -2573,7 +2574,7 @@ internal fun FullPlayer(
         androidx.compose.runtime.CompositionLocalProvider(
             com.lastwave.app.ui.common.LocalJellyExtraRows provides listOf(
                 com.lastwave.app.ui.common.JellyMenuRow(
-                    androidx.compose.material.icons.Icons.Filled.SmartDisplay,
+                    Icons.Filled.SmartDisplay,
                     if (JwPlayerPrefs.cleanView) "Turn clean view off" else "Turn clean view on",
                 ) { JwPlayerPrefs.saveCleanView(!JwPlayerPrefs.cleanView) },
             ),
