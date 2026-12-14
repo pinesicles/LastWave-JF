@@ -612,8 +612,9 @@ class JellyfinApi @Inject constructor(
 
     fun imageUrl(session: JellyfinSession, itemId: String, tag: String?, size: Int = 1000): String =
         urlBuilder(session.serverUrl, "Items", itemId, "Images", "Primary").apply {
-            addQueryParameter("fillWidth", size.toString())
-            addQueryParameter("fillHeight", size.toString())
+            // maxWidth/maxHeight keep the cover's own proportions; fillWidth/fillHeight cropped tall covers square.
+            addQueryParameter("maxWidth", size.toString())
+            addQueryParameter("maxHeight", size.toString())
             addQueryParameter("quality", "90")
             if (!tag.isNullOrBlank()) addQueryParameter("tag", tag)
         }.build().toString()
