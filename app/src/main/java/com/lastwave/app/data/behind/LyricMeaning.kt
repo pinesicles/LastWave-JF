@@ -379,6 +379,20 @@ class LyricMeaning @Inject constructor(
         get() = prefs.getBoolean("small_jobs", true)
         set(v) { prefs.edit().putBoolean("small_jobs", v).apply() }
 
+    /** Lets the phone model rewrite the DJ's and radio host's template lines in fresh words. */
+    var djLines: Boolean
+        get() = prefs.getBoolean("dj_lines", true)
+        set(v) { prefs.edit().putBoolean("dj_lines", v).apply() }
+
+    /** One short piece of on-air patter from [facts], or null (not ready, off, or no usable answer). */
+    suspend fun host(system: String, facts: String): String? {
+        if (!ready || !djLines) return null
+        val out = quick(system, facts) ?: return null
+        val line = out.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+            ?.replace(Regex("[*_#\"]+"), "")?.trim().orEmpty()
+        return line.takeIf { it.length in 20..280 }
+    }
+
     private var genreGuesses = 0
 
     /** 1 to 3 genre names for a song with no tag, or null. Capped per run so a library scan can't keep the phone model busy. */

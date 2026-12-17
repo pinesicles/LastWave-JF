@@ -13,13 +13,13 @@ object DjScript {
     }
 
     /** Spoken form of a title: drops "(feat. …)", "[Explicit]", "- Remastered 2011" and similar clutter. */
-    private fun say(title: String): String = title
+    internal fun say(title: String): String = title
         .replace(Regex("\\s*[\\(\\[][^\\)\\]]*[\\)\\]]"), "")
         .replace(Regex("\\s+-\\s+(remaster|remastered|live|mono|stereo|single|radio|deluxe|\\d{4}).*", RegexOption.IGNORE_CASE), "")
         .trim().ifBlank { title }
 
     /** "A, B, C" or "A & B" read as "A, B and C". */
-    private fun sayArtist(a: String): String {
+    internal fun sayArtist(a: String): String {
         val names = a.split(Regex("\\s*[;,]\\s*|\\s+&\\s+|\\s+and\\s+", RegexOption.IGNORE_CASE)).map { it.trim() }.filter { it.isNotEmpty() }
         return when {
             names.size <= 1 -> a
@@ -107,19 +107,22 @@ object DjScript {
         return parts.joinToString(" ")
     }
 
+    /** The new category in speakable words ("some jazz", "something new"). */
+    fun swapTopic(tag: String, why: String): String = when {
+        tag.startsWith("genre:") -> "some ${tag.removePrefix("genre:")}"
+        tag == "explore" -> "something new"
+        tag == "memory" -> "something from your past"
+        tag.startsWith("mood:") -> why
+        tag == "favourites" || tag == "tops" -> "one of your favourites"
+        tag.startsWith("era:") -> why
+        tag.startsWith("artist:") -> why.removeSuffix(" and artists like them").let { if (it.isBlank()) "an artist you like" else "some $it" }
+        else -> why
+    }
+
     /** DJ: names the category swap that is coming, in a sentence or two. Null when nothing changed. */
     fun swap(tag: String, why: String, cur: PlayableTrack, note: String?): String {
         fun nm(t: PlayableTrack) = "${say(t.title)} by ${sayArtist(t.artist)}"
-        val what = when {
-            tag.startsWith("genre:") -> "some ${tag.removePrefix("genre:")}"
-            tag == "explore" -> "something new"
-            tag == "memory" -> "something from your past"
-            tag.startsWith("mood:") -> why
-            tag == "favourites" || tag == "tops" -> "one of your favourites"
-            tag.startsWith("era:") -> why
-            tag.startsWith("artist:") -> why.removeSuffix(" and artists like them").let { if (it.isBlank()) "an artist you like" else "some $it" }
-            else -> why
-        }
+        val what = swapTopic(tag, why)
         val head = pick("Up next, $what.", "Switching to $what.", "Coming up, $what.", "Next, $what.")
         val noteText = note?.trim()?.takeIf { it.isNotEmpty() }?.let { n -> if (n.last() in ".!?") n else "$n." }
         val body = if ((0..1).random() == 0) "$head ${nm(cur)}." else head

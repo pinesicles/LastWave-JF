@@ -81,6 +81,7 @@ class DjController @Inject constructor(
      * and every 2nd or 3rd quiet pick gets patter linking what just played to what's on and next. [before] is what came before the batch.
      */
     private fun decorate(batch: List<DjPick>, before: com.lastwave.app.playback.PlayableTrack?): List<DjPick> {
+        val rewrites = ArrayList<suspend () -> Pair<String, String?>>()
         var prevTag = before?.let { picks[keyOf(it)]?.tag }
         var prev = before
         return batch.mapIndexed { i, p ->
@@ -102,6 +103,7 @@ class DjController @Inject constructor(
                     }
                     line = DjScript.radio(station, p.track, prev, next, note)
                     if (note != null) pendingNote = null
+                    else { val pt = prev; rewrites += { keyOf(p.track) to DjWriter.radio(context, station, p.track, pt, next) } }
                     sinceLine = 0; gap = (1..2).random()
                 }
             } else {
@@ -110,12 +112,25 @@ class DjController @Inject constructor(
                 if (note != null || changed) {
                     line = DjScript.swap(p.tag, p.why, p.track, note)
                     if (note != null) pendingNote = null
+                    else rewrites += { keyOf(p.track) to DjWriter.swap(context, DjScript.swapTopic(p.tag, p.why), p.track) }
                 }
             }
             prev = p.track; prevTag = p.tag
             if (line === p.line) p else p.copy(line = line)
+        }.also { out ->
+            // The templates above are ready at once; the phone model's wording replaces one only if it arrives before the song starts.
+            if (rewrites.isNotEmpty()) rewriteJobs += scope.launch {
+                for (r in rewrites) {
+                    val (key, text) = runCatching { r() }.getOrNull() ?: continue
+                    val pick = picks[key] ?: continue
+                    if (text != null && key != lastKey && key !in spokenEarly && pick.line != null) picks[key] = pick.copy(line = text)
+                }
+            }
         }
     }
+
+    private val rewriteJobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
+    private fun cancelRewrites() { rewriteJobs.forEach { it.cancel() }; rewriteJobs.clear() }
 
     private var duckGen = 0
     private var lastOnline = true
@@ -167,7 +182,7 @@ class DjController @Inject constructor(
     fun start(player: MusicPlayer, request: DjRequest, asRadio: Boolean = false) {
         // A request while the DJ is on just pushes it in that direction; it doesn't restart.
         if (!asRadio && _ui.value.active && !radio) { nudge(player, request); return }
-        watchJob?.cancel(); progressJob?.cancel(); spokenEarly.clear(); preDucked.clear(); speakJob?.cancel(); voice.stop()
+        watchJob?.cancel(); progressJob?.cancel(); spokenEarly.clear(); preDucked.clear(); speakJob?.cancel(); voice.stop(); cancelRewrites()
         this.radio = asRadio
         base = if (asRadio) request else DjRequest.Auto
         lean = if (!asRadio && request !is DjRequest.Auto) request else null
@@ -200,7 +215,7 @@ class DjController @Inject constructor(
 
     /** Stops the DJ; whatever is playing carries on as a normal queue. */
     fun stop() {
-        watchJob?.cancel(); progressJob?.cancel(); spokenEarly.clear(); preDucked.clear(); speakJob?.cancel(); voice.stop()
+        watchJob?.cancel(); progressJob?.cancel(); spokenEarly.clear(); preDucked.clear(); speakJob?.cancel(); voice.stop(); cancelRewrites()
         com.lastwave.app.data.taste.PlaySource.dj = false
         _ui.update { it.copy(active = false, planning = false, nowPick = null, thumb = 0) }
     }

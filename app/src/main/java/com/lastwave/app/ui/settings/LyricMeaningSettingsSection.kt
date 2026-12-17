@@ -91,7 +91,8 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
         }
         SectionLabel("Lyric meaning on this phone")
         var small by remember { mutableStateOf(m.smallJobs) }
-        SettingsGroup(rowCount = if (installed) 3 else 1) { index, position ->
+        var host by remember { mutableStateOf(m.djLines) }
+        SettingsGroup(rowCount = if (installed) 4 else 1) { index, position ->
             when (index) {
                 0 -> SettingsToggleCard(
                     icon = Icons.Filled.AutoAwesome, iconContainer = primary, iconTint = onPrimary,
@@ -113,6 +114,11 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
                     icon = Icons.Filled.AutoAwesome, iconContainer = primary, iconTint = onPrimary,
                     title = "Also use it for small jobs", subtitle = "Guesses genres for untagged songs and understands loosely worded voice commands, offline.",
                     checked = small, onCheckedChange = { small = it; m.smallJobs = it }, position = position,
+                )
+                2 -> SettingsToggleCard(
+                    icon = Icons.Filled.AutoAwesome, iconContainer = primary, iconTint = onPrimary,
+                    title = "Write DJ and radio lines with it", subtitle = "Fresh wording for category changes and radio announcements. The normal lines play if it's too slow.",
+                    checked = host, onCheckedChange = { host = it; m.djLines = it }, position = position,
                 )
                 else -> SettingsActionCard(
                     icon = Icons.Filled.Delete, iconContainer = primary, iconTint = onPrimary,
