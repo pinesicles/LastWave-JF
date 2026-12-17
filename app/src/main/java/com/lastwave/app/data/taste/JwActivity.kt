@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.ActivityRecognitionResult
+import com.google.android.gms.location.ActivityTransition
+import com.google.android.gms.location.ActivityTransitionRequest
+import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
 
 /**
@@ -34,7 +37,8 @@ object JwActivity {
         if (!enabled(c)) return null
         val p = prefs(c)
         val tag = p.getString("act", null) ?: return null
-        return tag.takeIf { System.currentTimeMillis() - p.getLong("ts", 0L) < 6 * 60_000L }
+        // Transitions only fire when the activity changes, so it holds until the next change (up to 12 hours).
+        return tag.takeIf { System.currentTimeMillis() - p.getLong("ts", 0L) < 12 * 3_600_000L }
     }
 
     private fun pending(c: Context): PendingIntent = PendingIntent.getBroadcast(
@@ -45,16 +49,23 @@ object JwActivity {
     /** Starts listening for activity changes when it's switched on and allowed. Safe to call as often as you like. */
     fun ensure(c: Context) {
         if (!enabled(c) || !granted(c)) return
+        // Low power: don't start listening (what was learned so far still counts).
+        if (com.lastwave.app.data.power.PowerProfile.lowPowerNow()) return
         val p = prefs(c)
         if (System.currentTimeMillis() - p.getLong("reg", 0L) < 6 * 3_600_000L) return
+        // Event-driven: the phone's motion chip wakes us only when the activity changes, instead of every minute.
+        val types = listOf(DetectedActivity.IN_VEHICLE, DetectedActivity.ON_BICYCLE, DetectedActivity.WALKING, DetectedActivity.RUNNING, DetectedActivity.STILL)
+        val request = ActivityTransitionRequest(types.map {
+            ActivityTransition.Builder().setActivityType(it).setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER).build()
+        })
         runCatching {
-            ActivityRecognition.getClient(c.applicationContext).requestActivityUpdates(60_000L, pending(c))
-            p.edit().putLong("reg", System.currentTimeMillis()).apply()
+            ActivityRecognition.getClient(c.applicationContext).requestActivityTransitionUpdates(request, pending(c))
+                .addOnSuccessListener { p.edit().putLong("reg", System.currentTimeMillis()).apply() }
         }
     }
 
     private fun stop(c: Context) {
-        runCatching { ActivityRecognition.getClient(c.applicationContext).removeActivityUpdates(pending(c)) }
+        runCatching { ActivityRecognition.getClient(c.applicationContext).removeActivityTransitionUpdates(pending(c)) }
         prefs(c).edit().remove("act").remove("reg").apply()
     }
 
@@ -74,6 +85,11 @@ object JwActivity {
 
 class ActivityReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (ActivityTransitionResult.hasResult(intent)) {
+            ActivityTransitionResult.extractResult(intent)?.transitionEvents?.lastOrNull { it.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER }
+                ?.let { JwActivity.store(context, it.activityType, 100) }
+            return
+        }
         if (!ActivityRecognitionResult.hasResult(intent)) return
         val top = ActivityRecognitionResult.extractResult(intent)?.mostProbableActivity ?: return
         JwActivity.store(context, top.type, top.confidence)

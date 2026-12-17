@@ -38,6 +38,7 @@ class PredictWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val c = applicationContext
         if (!JwPredict.enabled(c)) return Result.success()
+        if (com.lastwave.app.data.power.PowerProfile.lowPowerNow()) return Result.success()
         // Data saver on mobile data: wait for Wi-Fi.
         if (com.lastwave.app.data.network.DataMeter.savingNow() && com.lastwave.app.data.network.DataMeter.mobile.value) return Result.success()
         val e = runCatching { EntryPointAccessors.fromApplication(c, E::class.java) }.getOrNull() ?: return Result.success()

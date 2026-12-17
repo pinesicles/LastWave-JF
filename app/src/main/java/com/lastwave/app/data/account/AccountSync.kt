@@ -264,7 +264,7 @@ class AccountSync @Inject constructor(
 
     fun schedule() {
         val req = PeriodicWorkRequestBuilder<AccountWorker>(12, TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()).build()
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("jw-account", ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
@@ -281,6 +281,7 @@ class AccountWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val a = runCatching { AccountSync.get(applicationContext) }.getOrNull() ?: return Result.success()
         val s = a.session() ?: return Result.success()
+        if (com.lastwave.app.data.power.PowerProfile.lowPowerNow()) return Result.success()
         // Data saver on mobile data: the backup waits for Wi-Fi.
         if (com.lastwave.app.data.network.DataMeter.savingNow() && com.lastwave.app.data.network.DataMeter.mobile.value) return Result.success()
         if (a.hasKey()) a.push(s)

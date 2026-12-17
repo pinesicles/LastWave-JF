@@ -99,7 +99,7 @@ class PlaylistLinks @Inject constructor(
             if (v) wm.enqueueUniquePeriodicWork(
                 "plink_auto", ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<PlaylistLinkWorker>(6, TimeUnit.HOURS)
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build(),
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()).build(),
             ) else wm.cancelUniqueWork("plink_auto")
         }
 
