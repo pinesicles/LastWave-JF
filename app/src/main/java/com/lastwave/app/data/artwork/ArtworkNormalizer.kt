@@ -33,6 +33,9 @@ object ArtworkNormalizer {
     /** `t:${name}|${artist}`.toLowerCase() — the exact cache key format
      *  _resolveTrackArt() uses. No punctuation/feat./remaster stripping:
      *  the original app doesn't do any of that, so neither does this. */
+    /** The user's own cover (a saved file or one served by their Jellyfin): it wins over Apple/Deezer/Spotify art, which is always square. */
+    fun isOwnCover(url: String?): Boolean = url != null && (url.startsWith("file://") || url.contains("/Images/Primary"))
+
     fun cacheKey(name: String, artist: String): String = "t:${name}|${artist}".lowercase()
 
     private val FEAT_REGEX = Regex("(?i)\\s*[(|\\[](feat|ft|with|featuring)\\.?\\s+.*?[)|\\]]")

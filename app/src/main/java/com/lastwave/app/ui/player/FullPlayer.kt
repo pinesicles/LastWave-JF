@@ -664,7 +664,7 @@ internal fun FullPlayer(
         artworkViewModel.resolved.map { it[artworkKey] }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[artworkKey])
     // Local songs: the cover embedded in the user's file wins over online art.
-    val resolvedAmbientUrl = if (track.artworkUrl?.startsWith("file://") == true) null else onlineAmbientUrl
+    val resolvedAmbientUrl = if (ArtworkNormalizer.isOwnCover(track.artworkUrl)) null else onlineAmbientUrl
 
     var ambientPrimary by remember(track.videoId, track.artworkUrl, track.title, track.artist) { mutableStateOf<Color?>(null) }
     LaunchedEffect(track.videoId, track.artworkUrl, track.title, track.artist, resolvedAmbientUrl) {

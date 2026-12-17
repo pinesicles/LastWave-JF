@@ -387,7 +387,7 @@ fun FluidArtworkBackground(
         artworkViewModel.resolved.map { it[key] }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[key])
 
-    val localCover = embeddedUrl?.startsWith("file://") == true
+    val localCover = ArtworkNormalizer.isOwnCover(embeddedUrl)
     val highResUrl = resolvedUrl?.takeIf { it.isNotBlank() }
     val useHighRes = highResUrl != null
 

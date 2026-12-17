@@ -192,7 +192,7 @@ internal fun BeatSyncFluidArtworkBackground(
     val resolvedUrl by remember(key) {
         artworkViewModel.resolved.map { it[key] }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[key])
-    val localCover = embeddedUrl?.startsWith("file://") == true
+    val localCover = ArtworkNormalizer.isOwnCover(embeddedUrl)
     LaunchedEffect(key, localCover) {
         if (!localCover && resolvedUrl == null) artworkViewModel.resolve(track.title, track.artist)
     }

@@ -73,7 +73,7 @@ fun ArtworkImage(
 
     // Local songs: a cover extracted from the user's own file wins
     // over any online lookup, and no lookup is started for it.
-    val localCover = embeddedUrl?.startsWith("file://") == true && !embeddedFailed
+    val localCover = ArtworkNormalizer.isOwnCover(embeddedUrl) && !embeddedFailed
 
     LaunchedEffect(key, resolvedFailed, localCover) {
         if (localCover) return@LaunchedEffect
