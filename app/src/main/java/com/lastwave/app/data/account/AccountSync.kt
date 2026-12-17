@@ -74,7 +74,10 @@ class AccountSync @Inject constructor(
     private val spNames = listOf(
         "jw_listenbrainz", "jw_genius", "jw_stats", "jw_map", "jw_places", "jw_dj", "jw_dj_drift", "jw_mood", "jw_voice", "jw_player",
         "jw_lyrics_look", "jw_follow_server", "jw_predict", "jw_shuffle", "jw_radio", "jw_awake", "jw_carlyrics", "jw_feed_order",
+        "jw_lyric_model",
     )
+    /** For files that also hold device-only things (the downloaded model's state), only these entries travel. */
+    private val spOnly = mapOf("jw_lyric_model" to setOf("gemini_key", "gemini_model"))
     private val maxValue = 20_000
 
     private fun put(o: JSONObject, k: String, v: Any?) {
@@ -98,7 +101,7 @@ class AccountSync @Inject constructor(
         root.put("d", d)
         val p = JSONObject()
         spNames.forEach { name ->
-            val all = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).all
+            val all = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).all.filterKeys { spOnly[name]?.contains(it) ?: true }
             if (all.isEmpty()) return@forEach
             val o = JSONObject(); all.forEach { (k, v) -> put(o, k, v) }
             p.put(name, o)

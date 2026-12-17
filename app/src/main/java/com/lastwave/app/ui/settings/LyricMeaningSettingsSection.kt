@@ -50,6 +50,16 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
     var geminiKey by remember { mutableStateOf(m.geminiKey) }
     var geminiModel by remember { mutableStateOf(m.geminiModel) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    // Back the key up to the account on your Jellyfin server shortly after it changes, so your desktop can use it too.
+    val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    androidx.compose.runtime.LaunchedEffect(geminiKey, geminiModel) {
+        kotlinx.coroutines.delay(2_000)
+        runCatching {
+            val account = com.lastwave.app.data.account.AccountSync.get(appCtx)
+            val session = account.session()
+            if (session != null && account.hasKey()) account.push(session)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("Lyric meaning online (Gemini)")
         OutlinedTextField(
