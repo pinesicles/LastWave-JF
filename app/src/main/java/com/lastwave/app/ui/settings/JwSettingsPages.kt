@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.data.dj.DjController
 import com.lastwave.app.data.dj.VoiceKind
 import com.lastwave.app.data.network.DataMeter
+import com.lastwave.app.data.power.PowerProfile
 import com.lastwave.app.data.taste.RadioSource
 import com.lastwave.app.playback.CarLyrics
 
@@ -39,6 +40,7 @@ enum class JwPage(val title: String) {
     LEARNED("What I've learned"),
     RADIO("Endless radio"),
     DATA_SAVER("Data saver"),
+    LOW_POWER("Low power"),
     CAR_LYRICS("Lyrics in Android Auto"),
     STREAM_QUALITY("Streaming quality"),
     DOWNLOAD_QUALITY("Download quality"),
@@ -58,6 +60,7 @@ fun LazyListScope.jwPageContent(page: JwPage) {
         JwPage.LEARNED -> item { LearnedPage() }
         JwPage.RADIO -> item { RadioPage() }
         JwPage.DATA_SAVER -> item { DataSaverPage() }
+        JwPage.LOW_POWER -> item { LowPowerPage() }
         JwPage.CAR_LYRICS -> item { CarLyricsPage() }
         JwPage.STREAM_QUALITY -> item { QualityPage(download = false) }
         JwPage.DOWNLOAD_QUALITY -> item { QualityPage(download = true) }
@@ -108,12 +111,50 @@ private fun RadioPage() {
 @Composable
 private fun DataSaverPage() {
     val mode by DataMeter.mode.collectAsStateWithLifecycle()
-    ChoiceList(
-        intro = "While it's on: streaming is capped at 128 kbps, canvas and music videos are off, and YouTube shelves aren't loaded.",
-        labels = listOf("Off", "On mobile data only", "Always on"),
-        descriptions = listOf(null, "Turns itself on when you leave Wi-Fi", null),
-        selected = mode.coerceIn(0, 2),
-    ) { DataMeter.setMode(it) }
+    val follow by DataMeter.followSystem.collectAsStateWithLifecycle()
+    val system by DataMeter.systemSaver.collectAsStateWithLifecycle()
+    Column {
+        SwitchRow(
+            "Follow Android's Data Saver",
+            "Turns this on whenever Android's own Data Saver is on and you're on a metered connection" + if (system) ". It's on right now." else ".",
+            follow,
+        ) { DataMeter.setFollowSystem(it) }
+        ChoiceList(
+            intro = "While it's on: streaming is capped at 128 kbps (never lossless), canvas and music videos are off, YouTube and recommendation shelves aren't loaded, " +
+                "Behind the song only loads when you press its button, upcoming-song lookups and weather are skipped, and background syncs wait for Wi-Fi. " +
+                "Your own quality settings are left alone and apply again when it ends.",
+            labels = listOf("Off", "On mobile data only", "Always on"),
+            descriptions = listOf(null, "Turns itself on when you leave Wi-Fi", null),
+            selected = mode.coerceIn(0, 2),
+        ) { DataMeter.setMode(it) }
+    }
+}
+
+@Composable
+private fun LowPowerPage() {
+    val mode by PowerProfile.mode.collectAsStateWithLifecycle()
+    val threshold by PowerProfile.threshold.collectAsStateWithLifecycle()
+    val on by PowerProfile.lowPower.collectAsStateWithLifecycle()
+    val levels = listOf(0, 10, 15, 20, 30)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChoiceList(
+            intro = (if (on) "Low power is on now (${PowerProfile.reason().orEmpty().lowercase()}). " else "") +
+                "While it's on: trip recording and place learning pause, animated backgrounds and visualizers go still, " +
+                "and background syncs only run when they have to. It saves the most battery when location features are in use.",
+            labels = listOf("Automatic", "Always on", "Off"),
+            descriptions = listOf("Follows Android's Battery Saver and the level below", null, null),
+            selected = mode.coerceIn(0, 2),
+        ) { PowerProfile.setMode(it) }
+        if (mode == PowerProfile.AUTO) {
+            Text("Turn on automatically at", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
+            ChoiceList(
+                intro = "Only when the phone isn't charging.",
+                labels = levels.map { if (it == 0) "Never by battery level" else "$it%" },
+                descriptions = levels.map { null },
+                selected = levels.indexOf(threshold).coerceAtLeast(0),
+            ) { PowerProfile.setThreshold(levels[it]) }
+        }
+    }
 }
 
 @Composable

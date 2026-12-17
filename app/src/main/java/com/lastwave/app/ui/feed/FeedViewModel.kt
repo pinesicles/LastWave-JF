@@ -255,6 +255,7 @@ class FeedViewModel @Inject constructor(
     }
 
     fun loadDiscovery(forceRotate: Boolean = false) {
+        if (!forceRotate && com.lastwave.app.data.network.DataMeter.savingNow()) { _isDiscoveryLoading.value = false; return }
         val generation = ++discoveryGeneration
         _isDiscoveryLoading.value = true
         viewModelScope.launch(Dispatchers.IO) {
@@ -277,7 +278,8 @@ class FeedViewModel @Inject constructor(
         }
     }
 
-    fun loadFeed() = fetchFeed(refreshing = false)
+    /** Data saver: the saved feed shows, and pull-to-refresh loads a new one. */
+    fun loadFeed() { if (!com.lastwave.app.data.network.DataMeter.savingNow()) fetchFeed(refreshing = false) }
 
     fun refresh() {
         _uiState.value.selectedChip?.let {

@@ -64,6 +64,7 @@ object NetworkModule {
         val cache = Cache(cacheDir, HTTP_CACHE_SIZE)
 
         com.lastwave.app.data.network.DataMeter.init(context)
+        com.lastwave.app.data.power.PowerProfile.init(context)
         return OkHttpClient.Builder()
             .dispatcher(dispatcher)
             .cache(cache)

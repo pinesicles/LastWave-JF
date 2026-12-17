@@ -112,7 +112,8 @@ internal fun BehindCards(
     LaunchedEffect(track.title, track.artist) {
         loading = true
         viewModel.repo.cached(track)?.let { data = it }
-        data = viewModel.repo.load(track) ?: data
+        // Data saver: show only what's saved; the sheet's own button looks the song up.
+        if (!com.lastwave.app.data.network.DataMeter.savingNow()) data = viewModel.repo.load(track) ?: data
         loading = false
     }
     val uri = LocalUriHandler.current

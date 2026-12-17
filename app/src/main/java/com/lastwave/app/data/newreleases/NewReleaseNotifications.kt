@@ -146,6 +146,7 @@ class NewReleaseNotificationWorker(context: Context, parameters: WorkerParameter
     override suspend fun doWork(): Result {
         NewReleaseNotifications.createChannel(applicationContext)
         if (!NewReleaseNotifications.enabled(applicationContext)) return Result.success()
+        if (com.lastwave.app.data.network.DataMeter.savingNow() && com.lastwave.app.data.network.DataMeter.mobile.value) return Result.success()
         return try {
             val dependencies = EntryPointAccessors.fromApplication(
                 applicationContext, NewReleaseNotificationDependencies::class.java,

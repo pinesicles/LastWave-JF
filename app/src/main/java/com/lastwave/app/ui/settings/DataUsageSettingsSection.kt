@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
@@ -40,6 +41,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.data.network.DataCategory
 import com.lastwave.app.data.network.DataMeter
+import com.lastwave.app.data.power.PowerProfile
 import kotlinx.coroutines.delay
 
 private fun bytesLabel(b: Long): String = when {
@@ -56,6 +58,8 @@ private val MODES = listOf(0 to "Off", 1 to "On mobile data only", 2 to "Always 
 fun DataUsageSettingsSection() {
     val mode by DataMeter.mode.collectAsStateWithLifecycle()
     val saving by DataMeter.saving.collectAsStateWithLifecycle()
+    val powerMode by PowerProfile.mode.collectAsStateWithLifecycle()
+    val lowPower by PowerProfile.lowPower.collectAsStateWithLifecycle()
     var showUsage by remember { mutableStateOf(false) }
     val openPage = LocalJwOpen.current
     val primary = MaterialTheme.colorScheme.primaryContainer
@@ -68,13 +72,21 @@ fun DataUsageSettingsSection() {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("Data")
-        SettingsGroup(rowCount = 2) { index, position ->
+        SettingsGroup(rowCount = 3) { index, position ->
             when (index) {
                 0 -> SettingsActionCard(
                     icon = Icons.Filled.Wifi, iconContainer = primary, iconTint = onPrimary,
                     title = "Data usage",
                     subtitle = "Today: ${bytesLabel(today.first)} on Wi-Fi • ${bytesLabel(today.second)} on mobile data",
                     onClick = { showUsage = true }, position = position,
+                )
+                2 -> SettingsActionCard(
+                    icon = Icons.Filled.BatterySaver, iconContainer = primary, iconTint = onPrimary,
+                    title = "Low power",
+                    subtitle = PowerProfile.reason()?.let { "On \u2022 $it" } ?: when (powerMode) {
+                        PowerProfile.ON -> "Always on"; PowerProfile.OFF -> "Off"; else -> "Automatic"
+                    },
+                    onClick = { openPage(JwPage.LOW_POWER) }, position = position,
                 )
                 else -> SettingsActionCard(
                     icon = Icons.Filled.Download, iconContainer = primary, iconTint = onPrimary,

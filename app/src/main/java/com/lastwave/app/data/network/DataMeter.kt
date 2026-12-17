@@ -66,9 +66,16 @@ object DataMeter {
     /** Data saver: 0 off, 1 on mobile data only, 2 always. */
     val mode = MutableStateFlow(0)
 
+    /** Also save data while Android's own Data Saver is on and the connection is metered. */
+    val followSystem = MutableStateFlow(true)
+
+    /** True while Android's Data Saver is on (Settings > Network > Data Saver) and the current network is metered. */
+    val systemSaver = MutableStateFlow(false)
+
     /** Whether the data saver is in effect right now. */
-    val saving: StateFlow<Boolean> = combine(mode, mobile) { m, mob -> m == 2 || (m == 1 && mob) }
-        .stateIn(scope, SharingStarted.Eagerly, false)
+    val saving: StateFlow<Boolean> = combine(mode, mobile, followSystem, systemSaver) { m, mob, follow, sys ->
+        m == 2 || (m == 1 && mob) || (follow && sys)
+    }.stateIn(scope, SharingStarted.Eagerly, false)
 
     fun savingNow(): Boolean = saving.value
 
@@ -78,6 +85,7 @@ object DataMeter {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         mode.value = p.getInt(MODE_KEY, 0)
+        followSystem.value = p.getBoolean("follow_system", true)
         prune(p)
         runCatching {
             val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -86,11 +94,32 @@ object DataMeter {
                     val wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                         caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
                     mobile.value = !wifi && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                    systemSaver.value = systemSaverOn(cm, caps)
                 }
             })
+            // Turning Data Saver on or off while on the same network doesn't change the network, so listen for it too.
+            androidx.core.content.ContextCompat.registerReceiver(
+                context.applicationContext,
+                object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: Context, i: android.content.Intent) { systemSaver.value = systemSaverOn(cm, null) }
+                },
+                android.content.IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            systemSaver.value = systemSaverOn(cm, null)
         }
         Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "data-meter").apply { isDaemon = true } }
             .scheduleWithFixedDelay({ flush() }, 10, 10, TimeUnit.SECONDS)
+    }
+
+    private fun systemSaverOn(cm: ConnectivityManager, caps: NetworkCapabilities?): Boolean = runCatching {
+        val metered = caps?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } ?: cm.isActiveNetworkMetered
+        metered && cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+    }.getOrDefault(false)
+
+    fun setFollowSystem(on: Boolean) {
+        followSystem.value = on
+        prefs?.edit()?.putBoolean("follow_system", on)?.apply()
     }
 
     fun setMode(value: Int) {

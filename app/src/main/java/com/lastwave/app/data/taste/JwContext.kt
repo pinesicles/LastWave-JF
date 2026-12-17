@@ -86,7 +86,7 @@ object JwContext {
         cv.put("lat", Math.round(here.first * 1000) / 1000.0); cv.put("lng", Math.round(here.second * 1000) / 1000.0)
         val place = JwPlaces.assign(c, here.first, here.second)
         cv.put("place", place.id)
-        if (weatherOn(c)) weather(c, here.first, here.second)?.let { cv.put("temp", it.first); cv.put("wcode", it.second) }
+        if (weatherOn(c) && !com.lastwave.app.data.network.DataMeter.savingNow()) weather(c, here.first, here.second)?.let { cv.put("temp", it.first); cv.put("wcode", it.second) }
     }
 
     private fun route(c: Context, audio: AudioManager): String {

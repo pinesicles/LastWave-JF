@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -56,10 +57,15 @@ private sealed interface BehindUi {
 fun BehindTheSongSheet(track: PlayableTrack, onDismiss: () -> Unit, viewModel: BehindViewModel = hiltViewModel()) {
     var ui by remember(track.title, track.artist) { mutableStateOf<BehindUi>(BehindUi.Loading) }
     var retry by remember { mutableStateOf(0) }
-    LaunchedEffect(track.title, track.artist, retry) {
+    // With Data saver on, nothing is looked up until the button is pressed (what's saved on the phone still shows).
+    val saving by com.lastwave.app.data.network.DataMeter.saving.collectAsStateWithLifecycle()
+    var allowOnline by remember(track.title, track.artist) { mutableStateOf(false) }
+    val waiting = saving && !allowOnline && retry == 0
+    LaunchedEffect(track.title, track.artist, retry, waiting) {
         ui = BehindUi.Loading
         // Show what's saved straight away, then refresh quietly if it's old.
         val saved = viewModel.repo.cached(track)
+        if (waiting) { ui = BehindUi.Done(saved); return@LaunchedEffect }
         if (saved != null && retry == 0) ui = BehindUi.Done(saved)
         ui = BehindUi.Done(viewModel.repo.load(track, force = retry > 0) ?: saved)
     }
@@ -80,9 +86,17 @@ fun BehindTheSongSheet(track: PlayableTrack, onDismiss: () -> Unit, viewModel: B
                 is BehindUi.Done -> {
                     val d = s.data
                     when {
+                        waiting && d == null -> {
+                            Text("Data saver is on, so this isn't looked up automatically. It uses a little data (Genius, Last.fm, MusicBrainz, Wikipedia).",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick = { allowOnline = true }) { Text("Look this song up") }
+                        }
                         d == null -> Empty("Nothing saved for this song yet, and you're offline. Open this again once you're connected.") { retry++ }
                         d.isEmpty -> Empty("Couldn't find anything about this song.") { retry++ }
-                        else -> Content(d, viewModel.repo.hasGenius)
+                        else -> {
+                            Content(d, viewModel.repo.hasGenius)
+                            if (waiting) TextButton(onClick = { allowOnline = true }) { Text("Look up the latest (uses data)") }
+                        }
                     }
                 }
             }

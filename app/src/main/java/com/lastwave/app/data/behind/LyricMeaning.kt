@@ -269,6 +269,8 @@ class LyricMeaning @Inject constructor(
     /** Explains the playing song and the next few in the queue in the background, so the card is already filled when opened. */
     fun preloadAround(queue: List<PlayableTrack>, index: Int) {
         if (!preloadWifi && !preloadData && !preloadDevice) return
+        // Data saver: nothing is written ahead of time; the card has a button.
+        if (com.lastwave.app.data.network.DataMeter.savingNow()) return
         preloadJob?.cancel()
         preloadJob = appScope.launch {
             for (t in queue.drop(index.coerceAtLeast(0)).take(4)) {
