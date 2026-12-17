@@ -393,6 +393,18 @@ class LyricMeaning @Inject constructor(
         return line.takeIf { it.length in 20..280 }
     }
 
+    /** The moods that fit a song (any of [moods]), judged from its lyrics and genres. Empty when it can't tell, null when the model isn't available. */
+    suspend fun tagMood(t: PlayableTrack, genres: List<String>, moods: List<String>): List<String>? {
+        if (!ready || !smallJobs) return null
+        val lyrics = kotlinx.coroutines.withTimeoutOrNull(15_000) { lyricsOf(t) }?.let { fitTokens(it, 250) }.orEmpty()
+        val out = quick(
+            "You decide what mood a song suits. Answer with one or two words from this list, separated by a comma, and nothing else: ${moods.joinToString(", ")}. " +
+                "Judge by how the song feels (tempo, energy, sadness, joy), not by the topic. If you can't tell, answer none.",
+            "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}\nGenres: ${genres.joinToString(", ").take(80)}\n" + if (lyrics.isBlank()) "" else "Lyrics:\n$lyrics",
+        ) ?: return null
+        return out.lowercase().split(Regex("[^a-z]+")).filter { it in moods }.distinct().take(2)
+    }
+
     private var genreGuesses = 0
 
     /** 1 to 3 genre names for a song with no tag, or null. Capped per run so a library scan can't keep the phone model busy. */

@@ -123,7 +123,7 @@ object DjScript {
     fun swap(tag: String, why: String, cur: PlayableTrack, note: String?): String {
         fun nm(t: PlayableTrack) = "${say(t.title)} by ${sayArtist(t.artist)}"
         val what = swapTopic(tag, why)
-        val head = pick("Up next, $what.", "Switching to $what.", "Coming up, $what.", "Next, $what.")
+        val head = pick("Up next, $what.", "Switching to $what.", "Coming up, $what.", "Next, $what.", "Let's move on to $what.", "Time for $what.", "Changing it up, $what now.", "Here comes $what.", "How about $what?")
         val noteText = note?.trim()?.takeIf { it.isNotEmpty() }?.let { n -> if (n.last() in ".!?") n else "$n." }
         val body = if ((0..1).random() == 0) "$head ${nm(cur)}." else head
         return listOfNotNull(noteText?.replaceFirstChar { it.uppercase() }, body).joinToString(" ")
@@ -135,12 +135,12 @@ object DjScript {
         val parts = ArrayList<String>()
         note?.trim()?.takeIf { it.isNotEmpty() }?.let { n -> parts += n.replaceFirstChar { c -> c.uppercase() }.let { x -> if (x.last() in ".!?") x else "$x." } }
         if (prev != null && (0..3).random() != 0) {
-            parts += pick("That was ${nm(prev)}.", "You just heard ${nm(prev)}.", "${nm(prev)}, and that was a good one.")
+            parts += pick("That was ${nm(prev)}.", "You just heard ${nm(prev)}.", "${nm(prev)}, and that was a good one.", "Hope you enjoyed ${nm(prev)}.", "${nm(prev)}, wrapping up.", "That's ${nm(prev)} done.")
         }
         if (station != null && (0..3).random() == 0) parts += pick("You're listening to $station.", "This is $station.", "Still with you on $station.")
-        parts += pick("Now, ${nm(cur)}.", "Here's ${nm(cur)}.", "On now, ${nm(cur)}.", "This is ${nm(cur)}.")
+        parts += pick("Now, ${nm(cur)}.", "Here's ${nm(cur)}.", "On now, ${nm(cur)}.", "This is ${nm(cur)}.", "Let's hear ${nm(cur)}.", "Turning it up for ${nm(cur)}.", "Next on the air, ${nm(cur)}.")
         if (next != null && (0..3).random() != 0) {
-            parts += pick("Coming up, ${nm(next)}.", "Stay with me, ${nm(next)} is next.", "After this, ${nm(next)}.", "Up next, ${nm(next)}.")
+            parts += pick("Coming up, ${nm(next)}.", "Stay with me, ${nm(next)} is next.", "After this, ${nm(next)}.", "Up next, ${nm(next)}.", "Don't go anywhere, ${nm(next)} is on the way.", "Then we have ${nm(next)}.")
         }
         return parts.joinToString(" ")
     }

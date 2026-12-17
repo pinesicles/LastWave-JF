@@ -119,13 +119,17 @@ class DjEngine @Inject constructor(
         checkIn?.get(artistKey(c.track))?.takeIf { it >= 2 }?.let { learn += minOf(1.0, it / 4.0) }
         learn = learn.coerceIn(-1.0, 1.0)
         val e = if (useEnergy) energy.get(c.track.internalTrackId)?.takeIf { it.energy >= 0f } else null
-        if (e == null) return (0.7 * genre + 0.3 * learn) to false
+        // The phone model's mood tag for the song, once it has one: fits +1, names other moods -0.5.
+        val tags = com.lastwave.app.data.dj.MoodTags.get(context, c.track)
+        if (tags == null) com.lastwave.app.data.dj.MoodTags.request(context, c.track, c.genres)
+        val tag = tags?.takeIf { it.isNotEmpty() }?.let { if (mood in it) 1.0 else -0.5 }
+        if (e == null) return (if (tag == null) 0.7 * genre + 0.3 * learn else 0.45 * genre + 0.25 * learn + 0.3 * tag) to false
         val eb = energyBand[mood]!!
         val sound = band(energy.rank(e.energy).toDouble(), eb.start.toDouble(), eb.endInclusive.toDouble(), 0.25)
         val tb = tempoBand[mood]
         val tempo = if (tb != null && e.bpm > 0) band(e.bpm.toDouble(), tb.first.toDouble(), tb.last.toDouble(), 40.0) else null
         val heard = if (tempo == null) sound else (sound + 0.6 * tempo) / 1.6
-        return (0.55 * heard + 0.2 * genre + 0.25 * learn) to true
+        return (if (tag == null) 0.55 * heard + 0.2 * genre + 0.25 * learn else 0.45 * heard + 0.15 * genre + 0.2 * learn + 0.2 * tag) to true
     }
 
     private fun moodFilter(mood: String, cands: List<Cand>): List<Cand> {
