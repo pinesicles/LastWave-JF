@@ -90,7 +90,8 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
             }
         }
         SectionLabel("Lyric meaning on this phone")
-        SettingsGroup(rowCount = if (installed) 2 else 1) { index, position ->
+        var small by remember { mutableStateOf(m.smallJobs) }
+        SettingsGroup(rowCount = if (installed) 3 else 1) { index, position ->
             when (index) {
                 0 -> SettingsToggleCard(
                     icon = Icons.Filled.AutoAwesome, iconContainer = primary, iconTint = onPrimary,
@@ -107,6 +108,11 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
                         if (on && !installed) scope.launch { m.download() }
                     },
                     position = position,
+                )
+                1 -> SettingsToggleCard(
+                    icon = Icons.Filled.AutoAwesome, iconContainer = primary, iconTint = onPrimary,
+                    title = "Also use it for small jobs", subtitle = "Guesses genres for untagged songs and understands loosely worded voice commands, offline.",
+                    checked = small, onCheckedChange = { small = it; m.smallJobs = it }, position = position,
                 )
                 else -> SettingsActionCard(
                     icon = Icons.Filled.Delete, iconContainer = primary, iconTint = onPrimary,

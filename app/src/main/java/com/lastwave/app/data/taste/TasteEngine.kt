@@ -540,8 +540,10 @@ class TasteEngine @Inject constructor(
             if (g.isNotEmpty()) { genresByKey[key] = g; return g }
             if (System.currentTimeMillis() - ts < 7L * 24 * 3600 * 1000) return emptyList()
         }
-        if (!connectivity.online.value) return emptyList()
-        val guess = runCatching { genreResolver.resolve(t.title, t.artist) }.getOrNull() ?: return emptyList()
+        // Online sources first; the phone model labels what they can't (or everything while offline).
+        val guess = (if (connectivity.online.value) runCatching { genreResolver.resolve(t.title, t.artist) }.getOrNull() else null)
+            ?: runCatching { com.lastwave.app.data.behind.LyricMeaning.get(context).guessGenres(t) }.getOrNull()
+            ?: return emptyList()
         val g = guess.split(',').map { norm(it) }.filter { it.isNotBlank() }
         guessPrefs.edit().putString(key, "${System.currentTimeMillis()}|${g.joinToString(",")}").apply()
         if (g.isNotEmpty()) genresByKey[key] = g

@@ -341,33 +341,77 @@ class LyricMeaning @Inject constructor(
 
     private suspend fun onDevice(t: PlayableTrack, original: String, extra: String?): String? {
         val text = forSmallModel(t, original)
-        return lock.withLock {
-            // A cut-off or non-model file crashes the native loader instead of throwing, so look before loading.
-            if (!looksLikeModel()) { _error.value = "The model file is damaged. Delete it and download it again."; return@withLock null }
-            val llm = engine ?: runCatching {
-                LlmInference.createFromOptions(
-                    context,
-                    LlmInference.LlmInferenceOptions.builder().setModelPath(modelFile.absolutePath).setMaxTokens(1280).build(),
-                )
-            }.onFailure { _error.value = "The model couldn't start: ${it.message}" }.getOrNull()?.also { engine = it } ?: return@withLock null
-            // Prompt + answer must fit the model's 1280-token window or the native library aborts the whole app.
-            // Non-Latin text (Cyrillic, CJK) costs roughly a token per character, so budget by estimated tokens, not characters.
-            val ctx = extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n" + fitTokens(it, 120) } ?: ""
-            val ask = "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}\nLyrics:\n${fitTokens(text, 520)}\n$ctx\n\n" +
-                "In 3 or 4 plain sentences say what the singer is doing in this song and what it is about. " +
-                "First decide whether it is serious or a joke: loud, exaggerated, crude brags and absurd images usually mean a joke or parody, not real events. " +
-                "Say that tone clearly. Use only what the lyrics say, never call something disturbing or dark unless the lyrics are plainly serious, " +
-                "and don't invent characters, fantasy worlds, names or events. If you can't tell, say the meaning is unclear."
-            val gemma = modelUrl.contains("gemma", ignoreCase = true)
-            val prompt = if (gemma) "<start_of_turn>user\n$ask<end_of_turn>\n<start_of_turn>model\n"
-            else "<|im_start|>system\nYou explain what songs mean in plain, short English. You never invent facts.<|im_end|>\n<|im_start|>user\n$ask<|im_end|>\n<|im_start|>assistant\n"
-            val out = runCatching { llm.generateResponse(prompt) }
-                .onFailure { _error.value = "The model failed: ${it.message}" }.getOrNull()
-                ?.replace("<|im_end|>", "")?.replace("<end_of_turn>", "")?.replace("\\n", "\n")?.trim()
-            // Free the model's memory right away: leaving ~1 GB resident gets the app killed in the background.
-            closeEngine()
-            out
-        }
+        // Prompt + answer must fit the model's 1280-token window or the native library aborts the whole app.
+        // Non-Latin text (Cyrillic, CJK) costs roughly a token per character, so budget by estimated tokens, not characters.
+        val ctx = extra?.takeIf { it.isNotBlank() }?.let { "\nWhat others have written about it:\n" + fitTokens(it, 120) } ?: ""
+        val ask = "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}\nLyrics:\n${fitTokens(text, 520)}\n$ctx\n\n" +
+            "In 3 or 4 plain sentences say what the singer is doing in this song and what it is about. " +
+            "First decide whether it is serious or a joke: loud, exaggerated, crude brags and absurd images usually mean a joke or parody, not real events. " +
+            "Say that tone clearly. Use only what the lyrics say, never call something disturbing or dark unless the lyrics are plainly serious, " +
+            "and don't invent characters, fantasy worlds, names or events. If you can't tell, say the meaning is unclear."
+        return generate("You explain what songs mean in plain, short English. You never invent facts.", ask)
+    }
+
+    /** Runs one prompt on the phone model and frees it again. Gemma has no system role, so [system] leads its user turn. */
+    private suspend fun generate(system: String, ask: String): String? = lock.withLock {
+        // A cut-off or non-model file crashes the native loader instead of throwing, so look before loading.
+        if (!looksLikeModel()) { _error.value = "The model file is damaged. Delete it and download it again."; return@withLock null }
+        val llm = engine ?: runCatching {
+            LlmInference.createFromOptions(
+                context,
+                LlmInference.LlmInferenceOptions.builder().setModelPath(modelFile.absolutePath).setMaxTokens(1280).build(),
+            )
+        }.onFailure { _error.value = "The model couldn't start: ${it.message}" }.getOrNull()?.also { engine = it } ?: return@withLock null
+        val prompt = if (modelUrl.contains("gemma", ignoreCase = true)) "<start_of_turn>user\n$system\n\n$ask<end_of_turn>\n<start_of_turn>model\n"
+        else "<|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$ask<|im_end|>\n<|im_start|>assistant\n"
+        val out = runCatching { llm.generateResponse(prompt) }
+            .onFailure { _error.value = "The model failed: ${it.message}" }.getOrNull()
+            ?.replace("<|im_end|>", "")?.replace("<end_of_turn>", "")?.replace("\\n", "\n")?.trim()
+        // Free the model's memory right away: leaving ~1 GB resident gets the app killed in the background.
+        closeEngine()
+        out
+    }
+
+    // ---- small jobs: things a small model does well (labels and short phrases, not facts) ----------------
+
+    /** Lets the phone model label genres and understand loosely worded voice commands. */
+    var smallJobs: Boolean
+        get() = prefs.getBoolean("small_jobs", true)
+        set(v) { prefs.edit().putBoolean("small_jobs", v).apply() }
+
+    private var genreGuesses = 0
+
+    /** 1 to 3 genre names for a song with no tag, or null. Capped per run so a library scan can't keep the phone model busy. */
+    suspend fun guessGenres(t: PlayableTrack): String? {
+        if (!ready || !smallJobs || genreGuesses >= 15) return null
+        genreGuesses++
+        val out = quick(
+            "You label songs with music genres. Answer with 1 to 3 lowercase genre names separated by commas, and nothing else.",
+            "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}",
+        ) ?: return null
+        val g = out.lineSequence().firstOrNull().orEmpty().split(',').map { it.trim().lowercase() }
+            .filter { it.length in 2..24 && it.all { c -> c.isLetter() || c == ' ' || c == '-' || c == '&' } }.take(3)
+        return g.takeIf { it.isNotEmpty() }?.joinToString(",")
+    }
+
+    /** Turns a loosely worded request ("something sad but not slow", "make it louder") into a command the voice grammar knows, or null. */
+    suspend fun interpret(said: String): String? {
+        if (!ready || !smallJobs) return null
+        val out = quick(
+            "You turn a spoken request into one command for a music player. Commands: pause; play; next; previous; shuffle on; shuffle off; " +
+                "repeat all; repeat one; repeat off; louder; quieter; like; restart; lyrics; queue; skip category; " +
+                "play <mood, genre, decade, artist or song>; search <words>; open artist <name>; open album <name>; sleep timer <number> minutes. " +
+                "Answer with the single closest command and nothing else. If nothing fits, answer none.",
+            "Request: \"${fitTokens(said, 60)}\"",
+        ) ?: return null
+        val cmd = out.lineSequence().firstOrNull().orEmpty().trim().trim('"', '\'', '.', ' ').lowercase()
+        return cmd.takeIf { it.isNotBlank() && it != "none" && it.length <= 60 }
+    }
+
+    private suspend fun quick(system: String, ask: String): String? = withContext(Dispatchers.Default) {
+        // Small jobs must not replace what the lyric card shows.
+        val kept = _error.value
+        generate(system, ask).also { _error.value = kept }
     }
 
     /** Cuts [s] to about [budget] tokens: ASCII counts 0.3 per character, anything else 1.0 (worst case). */

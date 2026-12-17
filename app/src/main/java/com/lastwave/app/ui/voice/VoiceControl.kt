@@ -56,7 +56,7 @@ class VoiceControl @Inject constructor(
         return first ?: "Didn't catch that"
     }
 
-    suspend fun handle(said: String): String {
+    suspend fun handle(said: String, viaModel: Boolean = false): String {
         val n = VoiceGrammar.clean(said)
         if (n.isEmpty()) return "Didn't catch that"
         val dj = DjController.get(context)
@@ -174,6 +174,8 @@ class VoiceControl @Inject constructor(
             val req = runCatching { dj.engine.parse(n) }.getOrNull()
             if (req != null && req !is DjRequest.Auto) { dj.ask(player, req); return "Playing ${req.label}" }
         }
+        // Loosely worded: the phone model (if installed) rewrites it as a command the grammar knows, once.
+        if (!viaModel) com.lastwave.app.data.behind.LyricMeaning.get(context).interpret(said)?.takeIf { it != n }?.let { return handle(it, viaModel = true) }
         return "Didn't understand \"$said\""
     }
 
