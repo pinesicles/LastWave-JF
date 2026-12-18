@@ -109,6 +109,7 @@ internal fun OnlineArtistSheet(name: String, onOpenAlbum: (JfItem) -> Unit, onDi
     val entry = remember(context) { followEntry(context) }
     val all by entry.releases().releases.collectAsState()
     val list = remember(all, name) { entry.releases().of(name) }
+    val playRelease = com.lastwave.app.ui.feed.rememberPlayRelease()
     val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -120,7 +121,7 @@ internal fun OnlineArtistSheet(name: String, onOpenAlbum: (JfItem) -> Unit, onDi
                 Row(
                     Modifier.fillMaxWidth().clickable {
                         if (st.album != null) onOpenAlbum(st.album)
-                        else r.url?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        else playRelease(r)
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

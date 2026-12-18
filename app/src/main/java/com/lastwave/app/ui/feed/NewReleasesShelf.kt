@@ -1,7 +1,10 @@
 package com.lastwave.app.ui.feed
 
-import android.content.Intent
-import android.net.Uri
+import com.lastwave.app.data.follow.Release
+import com.lastwave.app.data.jellyfin.importer.ImportMatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,7 +27,38 @@ import com.lastwave.app.ui.library.CoverCard
 import java.text.DateFormat
 import java.util.Date
 
-/** Newest releases of the artists you follow. Tapping one opens it in the browser or music app. */
+/**
+ * Plays a release from the followed-artists shelf through YouTube Music inside the app (instead of opening Apple Music,
+ * where the release list comes from). Looks the album up, then plays it from the first track.
+ */
+@Composable
+fun rememberPlayRelease(): (Release) -> Unit {
+    val context = LocalContext.current
+    val player = com.lastwave.app.ui.player.LocalMusicPlayer.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return remember(context, player) {
+        { r: Release ->
+            scope.launch {
+                val tracks = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val api = followEntry(context).innerTube()
+                        val wantTitle = ImportMatcher.norm(r.title)
+                        val wantArtist = ImportMatcher.norm(r.artist)
+                        val found = api.searchAlbums("${r.artist} ${r.title}", limit = 10)
+                        val best = found.firstOrNull { ImportMatcher.norm(it.name) == wantTitle && it.artist?.let { a -> ImportMatcher.norm(a).contains(wantArtist) || wantArtist.contains(ImportMatcher.norm(a)) } != false }
+                            ?: found.firstOrNull { ImportMatcher.norm(it.name) == wantTitle }
+                            ?: found.firstOrNull()
+                        best?.let { api.fetchAlbumPage(it.browseId, r.title, r.artist)?.tracks }.orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+                if (tracks.isNotEmpty()) player.playQueue(tracks, 0, r.title)
+                else android.widget.Toast.makeText(context, "Couldn't find \"${r.title}\" on YouTube Music yet", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+/** Newest releases of the artists you follow. Tapping one plays it through YouTube Music. */
 @Composable
 fun NewReleasesShelf() {
     val context = LocalContext.current
@@ -34,6 +68,7 @@ fun NewReleasesShelf() {
     LaunchedEffect(names) { runCatching { entry.releases().refresh() } }
     if (names.isEmpty() || list.isEmpty()) return
     val lookup = com.lastwave.app.ui.library.rememberReleaseLookup()
+    val playRelease = rememberPlayRelease()
     val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     Column {
         Text("New releases", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp))
@@ -50,7 +85,7 @@ fun NewReleasesShelf() {
                     subtitle = r.artist + " · " + df.format(Date(r.dateMs)),
                     coverUrl = r.cover,
                     round = false,
-                    onClick = { r.url?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } },
+                    onClick = { playRelease(r) },
                     modifier = Modifier.width(150.dp),
                 )
             }

@@ -121,6 +121,7 @@ interface FollowEntry {
     fun followed(): FollowedArtists
     fun onServer(): FollowedOnServer
     fun releases(): NewReleases
+    fun innerTube(): com.lastwave.app.data.music.InnerTubeMusicApi
     fun snapshot(): com.lastwave.app.data.jellyfin.LibrarySnapshot
     fun downloads(): com.lastwave.app.data.jellyfin.download.JellyDownloads
 }
