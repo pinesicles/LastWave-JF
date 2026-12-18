@@ -35,10 +35,15 @@ class JellyfinRepository @Inject constructor(
     private val connectivity: JellyConnectivity,
 ) {
     init {
+        connectivity.ping = { store.current() != null && runCatching { genreNames(); true }.getOrDefault(false) }
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
         // Whenever the server can be reached again, send the songs that were added to playlists while it couldn't.
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+        scope.launch {
             connectivity.online.collect { if (it) runCatching { flushPlaylistOutbox() } }
         }
+        // Keep the mode (offline / no server / server) current: on every network change, and every two minutes while online.
+        scope.launch { connectivity.online.collect { connectivity.refresh(0L) } }
+        scope.launch { while (true) { kotlinx.coroutines.delay(120_000L); if (connectivity.online.value) connectivity.refresh(0L) } }
     }
     val session = store.session
     val streamKbps = store.streamKbps

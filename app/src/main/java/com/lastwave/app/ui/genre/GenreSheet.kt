@@ -59,7 +59,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** One song on the genre page: how often you've played it, and (for the rest) how much I think you'd like it. */
 data class GenreRow(val track: PlayableTrack, val plays: Int, val guess: Double)
@@ -112,9 +111,9 @@ class GenreViewModel @Inject constructor(
                 }.sortedWith(compareByDescending<GenreRow> { it.plays }.thenByDescending { it.guess })
             fun downloads() = runCatching { repo.downloadedTracks() }.getOrDefault(emptyList()).filter { matches(it, g) }
 
-            val online = connectivity.online.value
-            val serverUp = online && repo.currentSession() != null &&
-                withTimeoutOrNull(3_000L) { runCatching { repo.genreNames(); true }.getOrDefault(false) } == true
+            val mode = connectivity.refresh()
+            val online = mode != JellyConnectivity.Mode.OFFLINE
+            val serverUp = mode == JellyConnectivity.Mode.SERVER
             if (serverUp) {
                 val items = runCatching { repo.djSongs(genres = listOf(taste.raw(g)), limit = 200) }.getOrDefault(emptyList())
                 val pairs = runCatching { repo.playablePairs(items) }.getOrDefault(emptyList())

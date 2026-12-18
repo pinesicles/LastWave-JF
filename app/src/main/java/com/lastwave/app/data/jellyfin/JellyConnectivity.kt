@@ -24,6 +24,30 @@ class JellyConnectivity @Inject constructor(@ApplicationContext context: Context
     private val _online = MutableStateFlow(check())
     val online: StateFlow<Boolean> = _online.asStateFlow()
 
+    /** What the phone can reach: nothing, the internet but not the Jellyfin server, or the server. Features pick their source from this. */
+    enum class Mode { OFFLINE, NO_SERVER, SERVER }
+
+    /** Set by the repository: a short check that the Jellyfin server answers. Not here, to avoid a dependency cycle. */
+    @Volatile var ping: (suspend () -> Boolean)? = null
+    private val _mode = MutableStateFlow(if (_online.value) Mode.NO_SERVER else Mode.OFFLINE)
+    val mode: StateFlow<Mode> = _mode.asStateFlow()
+    @Volatile private var pingAt = 0L
+
+    /** Re-checks the server (at most once per [maxAgeMs]) and returns the current mode. */
+    suspend fun refresh(maxAgeMs: Long = 60_000L): Mode {
+        if (!_online.value) return Mode.OFFLINE.also { _mode.value = it }
+        val now = System.currentTimeMillis()
+        if (now - pingAt >= maxAgeMs || _mode.value == Mode.OFFLINE) {
+            val up = runCatching { kotlinx.coroutines.withTimeoutOrNull(3_000L) { ping?.invoke() } }.getOrNull() == true
+            pingAt = now
+            _mode.value = if (up) Mode.SERVER else Mode.NO_SERVER
+        }
+        return _mode.value
+    }
+
+    /** True when the Jellyfin server answered a moment ago. */
+    suspend fun serverUp(): Boolean = refresh() == Mode.SERVER
+
     init {
         runCatching {
             cm?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {

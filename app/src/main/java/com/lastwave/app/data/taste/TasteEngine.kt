@@ -752,7 +752,16 @@ class TasteEngine @Inject constructor(
 
     // ---- radio -------------------------------------------------------------------------------------------
 
-    fun radioTakesOver(): Boolean = RadioSource.get(context) != RadioSource.YOUTUBE || !connectivity.online.value
+    /** Library radio needs the server: online without it, the YouTube radio carries on as before. */
+    fun radioTakesOver(): Boolean {
+        val mode = connectivity.mode.value
+        val src = RadioSource.get(context)
+        return when {
+            mode == JellyConnectivity.Mode.OFFLINE -> true
+            src == RadioSource.LIBRARY && mode == JellyConnectivity.Mode.NO_SERVER -> false
+            else -> src != RadioSource.YOUTUBE
+        }
+    }
 
     /** The next [limit] songs for the endless radio from your library or downloads. */
     suspend fun radioBatch(queue: List<PlayableTrack>, limit: Int = 25): List<PlayableTrack> {

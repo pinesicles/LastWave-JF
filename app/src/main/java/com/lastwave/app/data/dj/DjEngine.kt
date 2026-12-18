@@ -191,7 +191,7 @@ class DjEngine @Inject constructor(
 
     /** A batch of picks for [request]. [queue] is what's already lined up (avoided), [avoidTags] categories skipped this session. */
     suspend fun plan(request: DjRequest, queue: List<PlayableTrack>, avoidTags: Set<String>, size: Int = 6, intro: Boolean = true): DjSet {
-        var online = connectivity.online.value && serverReachable()
+        var online = connectivity.serverUp()
         val have = queue.map { keyOf(it) }.toHashSet()
         val profile = taste.profile()
         suspend fun load(on: Boolean): List<Pair<Seg, List<Cand>>> {
@@ -286,18 +286,6 @@ class DjEngine @Inject constructor(
     }
 
     fun hasConnection(): Boolean = connectivity.online.value
-
-    @Volatile private var reachAt = 0L
-    @Volatile private var reachOk = false
-
-    /** Internet being up doesn't mean the Jellyfin server is: ping it briefly and remember the answer for a minute. */
-    private suspend fun serverReachable(): Boolean {
-        val now = System.currentTimeMillis()
-        if (now - reachAt < 60_000L) return reachOk
-        reachOk = runCatching { kotlinx.coroutines.withTimeoutOrNull(3_000L) { repo.genreNames(); true } }.getOrNull() == true
-        reachAt = now
-        return reachOk
-    }
 
     private fun keyOf(t: PlayableTrack) = t.internalTrackId ?: (TasteEngine.norm(t.artist) + "|" + TasteEngine.norm(t.title))
 
