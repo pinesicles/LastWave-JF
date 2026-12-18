@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
  * Foreground service that listens to GPS for [JwTrips] while recording is on. Started and stopped from the map's Trips panel.
  *
  * GPS is the biggest battery cost in the app, so it only runs while you're actually moving:
+ *  - a trip only starts once you're about 300 m from where GPS woke up, so walking around the property doesn't record;
+ *    if you haven't got that far after about 4 minutes GPS switches off again;
  *  - after about 5 minutes without moving, GPS is switched off and the phone's low-power "significant motion" sensor
  *    (which costs almost nothing) wakes it again when you start moving;
  *  - while moving, how often it asks follows your speed (walking needs closer fixes than a motorway);
@@ -58,15 +60,40 @@ class TripService : Service() {
     }
     private val periodicWake = Runnable { if (sleeping && !paused) wake() }
 
+    // A trip only starts once you're MIN_TRIP_M away from where GPS woke up, so pottering around the property
+    // never records. Fixes before that are held back, then handed over so the trip begins at the real start.
+    private var anchor: Location? = null
+    private var committed = false
+    private val held = ArrayList<Location>()
+
     private val listener = LocationListener { l: Location ->
-        JwTrips.onFix(this, l.latitude, l.longitude, l.time)
         val before = lastFix
         lastFix = l
+        if (!committed) {
+            val a = anchor ?: l.also { anchor = it }
+            held += l
+            if (held.size > 60) held.removeAt(0)
+            if (l.distanceTo(a) >= MIN_TRIP_M) {
+                committed = true
+                held.forEach { JwTrips.onFix(this, it.latitude, it.longitude, it.time) }
+                held.clear()
+                lastMoveAt = SystemClock.elapsedRealtime()
+            } else if (SystemClock.elapsedRealtime() - lastMoveAt > PROBE_MS) {
+                // Moved about but never went anywhere: give up quickly and wait for real motion.
+                sleepUntilMotion()
+                return@LocationListener
+            }
+            retune(if (l.hasSpeed()) l.speed else 0f)
+            return@LocationListener
+        }
+        JwTrips.onFix(this, l.latitude, l.longitude, l.time)
         val moved = (l.hasSpeed() && l.speed > 1.0f) || (before != null && l.distanceTo(before) > 20f)
         if (moved) lastMoveAt = SystemClock.elapsedRealtime()
         retune(if (l.hasSpeed()) l.speed else 0f)
         if (SystemClock.elapsedRealtime() - lastMoveAt > IDLE_AFTER_MS) sleepUntilMotion()
     }
+
+    private fun resetTripStart() { anchor = null; committed = false; held.clear() }
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -113,6 +140,7 @@ class TripService : Service() {
     private fun startGps() {
         sleeping = false
         bucket = -1
+        resetTripStart()
         lastMoveAt = SystemClock.elapsedRealtime()
         retune(0f)
         note("Using GPS while you move")
@@ -126,6 +154,7 @@ class TripService : Service() {
     private fun sleepUntilMotion() {
         if (sleeping) return
         JwTrips.finish(this)
+        resetTripStart()
         stopGps()
         sleeping = true
         note("GPS is off until you move")
@@ -140,7 +169,7 @@ class TripService : Service() {
         motion?.let { runCatching { sensors?.cancelTriggerSensor(onMotion, it) } }
         // Counts as idle again after ~2 minutes if nothing is moving, so a false alarm costs little.
         startGps()
-        lastMoveAt = SystemClock.elapsedRealtime() - IDLE_AFTER_MS + 2 * 60_000L
+        lastMoveAt = SystemClock.elapsedRealtime()
     }
 
     private fun pauseForLowPower() {
@@ -171,6 +200,10 @@ class TripService : Service() {
     companion object {
         private const val CHANNEL = "jw_trips"
         private const val STOP = "com.lastwave.app.TRIPS_STOP"
+        /** How far from where GPS woke up you have to get before a trip counts. */
+        private const val MIN_TRIP_M = 300f
+        /** Without getting that far, GPS gives up after this long. */
+        private const val PROBE_MS = 4 * 60_000L
         private const val IDLE_AFTER_MS = 5 * 60_000L
         private const val WAKE_EVERY_MS = 20 * 60_000L
         fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, TripService::class.java))
