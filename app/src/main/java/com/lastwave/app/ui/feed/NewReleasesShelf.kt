@@ -28,37 +28,35 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Plays a release from the followed-artists shelf through YouTube Music inside the app (instead of opening Apple Music,
- * where the release list comes from). Looks the album up, then plays it from the first track.
+ * Opens a release from the followed-artists shelf as an album page from YouTube Music, where a track can be picked or the
+ * whole album played (the release list itself comes from Apple's catalogue, but nothing opens in Apple Music).
  */
 @Composable
-fun rememberPlayRelease(): (Release) -> Unit {
+fun rememberOpenRelease(): (Release) -> Unit {
     val context = LocalContext.current
-    val player = com.lastwave.app.ui.player.LocalMusicPlayer.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    return remember(context, player) {
+    return remember(context) {
         { r: Release ->
             scope.launch {
-                val tracks = withContext(Dispatchers.IO) {
+                val entry = followEntry(context)
+                val best = withContext(Dispatchers.IO) {
                     runCatching {
-                        val api = followEntry(context).innerTube()
                         val wantTitle = ImportMatcher.norm(r.title)
                         val wantArtist = ImportMatcher.norm(r.artist)
-                        val found = api.searchAlbums("${r.artist} ${r.title}", limit = 10)
-                        val best = found.firstOrNull { ImportMatcher.norm(it.name) == wantTitle && it.artist?.let { a -> ImportMatcher.norm(a).contains(wantArtist) || wantArtist.contains(ImportMatcher.norm(a)) } != false }
+                        val found = entry.innerTube().searchAlbums("${r.artist} ${r.title}", limit = 10)
+                        found.firstOrNull { ImportMatcher.norm(it.name) == wantTitle && it.artist?.let { a -> ImportMatcher.norm(a).contains(wantArtist) || wantArtist.contains(ImportMatcher.norm(a)) } != false }
                             ?: found.firstOrNull { ImportMatcher.norm(it.name) == wantTitle }
                             ?: found.firstOrNull()
-                        best?.let { api.fetchAlbumPage(it.browseId, r.title, r.artist)?.tracks }.orEmpty()
-                    }.getOrDefault(emptyList())
+                    }.getOrNull()
                 }
-                if (tracks.isNotEmpty()) player.playQueue(tracks, 0, r.title)
+                if (best != null) entry.albumNavigator().openAlbum(best.name, best.artist ?: r.artist, best.browseId, youtubeOnly = true)
                 else android.widget.Toast.makeText(context, "Couldn't find \"${r.title}\" on YouTube Music yet", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
 }
 
-/** Newest releases of the artists you follow. Tapping one plays it through YouTube Music. */
+/** Newest releases of the artists you follow. Tapping one opens the album from YouTube Music. */
 @Composable
 fun NewReleasesShelf() {
     val context = LocalContext.current
@@ -68,7 +66,7 @@ fun NewReleasesShelf() {
     LaunchedEffect(names) { runCatching { entry.releases().refresh() } }
     if (names.isEmpty() || list.isEmpty()) return
     val lookup = com.lastwave.app.ui.library.rememberReleaseLookup()
-    val playRelease = rememberPlayRelease()
+    val openRelease = rememberOpenRelease()
     val df = remember { DateFormat.getDateInstance(DateFormat.MEDIUM) }
     Column {
         Text("New releases", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp))
@@ -85,7 +83,7 @@ fun NewReleasesShelf() {
                     subtitle = r.artist + " · " + df.format(Date(r.dateMs)),
                     coverUrl = r.cover,
                     round = false,
-                    onClick = { playRelease(r) },
+                    onClick = { openRelease(r) },
                     modifier = Modifier.width(150.dp),
                 )
             }
