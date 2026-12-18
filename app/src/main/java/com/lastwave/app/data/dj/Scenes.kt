@@ -30,7 +30,7 @@ object Scenes {
             Thread {
                 val g = runCatching { JwMood.guess(app) }.getOrDefault(emptyList()).firstOrNull()?.takeIf { it.p >= 0.45 }
                 guessMood = when (g?.mood?.id) {
-                    "happy" -> "happy"; "energetic", "restless" -> "energetic"; "calm" -> "chill"; "focused" -> "focus"; "low" -> "melancholy"; else -> null
+                    "happy" -> "happy"; "energetic" -> "energetic"; "calm" -> "chill"; "focused" -> "focus"; "low" -> "melancholy"; else -> null
                 }
             }.start()
         }

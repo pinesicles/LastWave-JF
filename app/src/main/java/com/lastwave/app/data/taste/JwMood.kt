@@ -32,7 +32,7 @@ object JwMood {
     class Mood(val id: String, val emoji: String, val label: String)
     val MOODS = listOf(
         Mood("happy", "😊", "Happy"), Mood("energetic", "⚡", "Energetic"), Mood("calm", "😌", "Calm"),
-        Mood("focused", "🎯", "Focused"), Mood("low", "😔", "Low"), Mood("restless", "😤", "Restless"),
+        Mood("focused", "🎯", "Focused"), Mood("low", "😔", "Low"),
     )
     fun mood(id: String?) = MOODS.firstOrNull { it.id == id }
 
@@ -68,7 +68,8 @@ object JwMood {
                 val o = JSONObject(l)
                 Check(o.getLong("ts"), o.getString("m"), o.optString("r").ifBlank { null }, if (o.has("p")) o.getInt("p") else null)
             }.getOrNull()
-        }.sortedBy { it.ts }
+        }.filter { mood(it.mood) != null } // check-ins of a mood that was removed (Restless) no longer count
+            .sortedBy { it.ts }
     }.getOrDefault(emptyList())
 
     /** The mood you logged in the last 3 hours, if any. */
