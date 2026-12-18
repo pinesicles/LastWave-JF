@@ -480,7 +480,7 @@ class JellyConnect @Inject constructor(
         // A heartbeat so other devices see our position (every 10 s while playing here).
         scope.launch {
             while (isActive) {
-                delay(10_000)
+                delay(if (com.lastwave.app.data.power.PowerProfile.lowPowerNow()) 30_000L else 10_000L)
                 val s = mySession ?: continue
                 val st = player.state.value
                 val id = st.current?.jellyfinItemIdOrNull() ?: continue

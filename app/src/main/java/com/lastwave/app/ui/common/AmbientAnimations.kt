@@ -4,6 +4,8 @@ import androidx.compose.animation.core.InfiniteRepeatableSpec
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.basicMarquee
@@ -22,7 +24,9 @@ val LocalArtworkCellular = compositionLocalOf<Boolean?> { null }
 @Composable
 fun AmbientAnimationsGate(visible: () -> Boolean, content: @Composable () -> Unit) {
     val parent = LocalAmbientAnimationsActive.current
-    CompositionLocalProvider(LocalAmbientAnimationsActive provides (parent && visible()), content = content)
+    // Low power: every ambient animation that honours this gate holds still.
+    val lowPower by com.lastwave.app.data.power.PowerProfile.lowPower.collectAsState()
+    CompositionLocalProvider(LocalAmbientAnimationsActive provides (parent && visible() && !lowPower), content = content)
 }
 
 /**

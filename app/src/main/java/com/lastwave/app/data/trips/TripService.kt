@@ -30,7 +30,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -82,7 +81,7 @@ class TripService : Service() {
         lastMoveAt = SystemClock.elapsedRealtime()
         // Low power pauses GPS completely and brings it back when it ends.
         scope.launch {
-            PowerProfile.lowPower.distinctUntilChanged().collect { low ->
+            PowerProfile.lowPower.collect { low ->
                 if (low) pauseForLowPower() else resumeAfterLowPower()
             }
         }

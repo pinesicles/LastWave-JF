@@ -182,6 +182,7 @@ class MusicHapticsController @Inject constructor(
         if (!cfg.enabled || !isDeviceHapticsCapable()) return false
         if (!isPlayerPlaying || isUsbExclusiveActive || isCastingOrAuto) return false
         if (cfg.pauseOnBatterySaver && powerManager?.isPowerSaveMode == true) return false
+        if (com.lastwave.app.data.power.PowerProfile.lowPowerNow()) return false
         return true
     }
 
