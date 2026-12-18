@@ -53,6 +53,11 @@ fun TripsPanel(selected: Long?, onSelect: (JwTrips.Trip?) -> Unit, modifier: Mod
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r[fine] == true) TripService.start(context)
     }
+    // Recording stays on until you switch it off; bring the service back if the system ended it.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        JwTrips.load(context)
+        if (TripService.wanted(context) && ContextCompat.checkSelfPermission(context, fine) == PackageManager.PERMISSION_GRANTED) TripService.start(context)
+    }
     val sel = trips.firstOrNull { it.id == selected }
     Surface(
         modifier.fillMaxWidth().heightIn(max = 380.dp).navigationBarsPadding(),

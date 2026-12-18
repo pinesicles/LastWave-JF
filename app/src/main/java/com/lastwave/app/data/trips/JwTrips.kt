@@ -43,6 +43,7 @@ object JwTrips {
     fun load(c: Context) {
         if (loaded) return
         loaded = true
+        _recording.value = c.applicationContext.getSharedPreferences("jw_trips_prefs", Context.MODE_PRIVATE).getBoolean("on", false)
         _trips.value = runCatching {
             val a = JSONArray(file(c).readText())
             (0 until a.length()).map { a.getJSONObject(it) }.map { o ->

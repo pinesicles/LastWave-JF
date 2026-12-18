@@ -58,6 +58,7 @@ class TripService : Service() {
     private val onMotion = object : TriggerEventListener() {
         override fun onTrigger(event: TriggerEvent?) { if (sleeping && !paused) wake() }
     }
+    private val retryGps = Runnable { if (!paused && !sleeping) retune(0f) }
     private val periodicWake = Runnable { if (sleeping && !paused) wake() }
 
     // A trip only starts once you're MIN_TRIP_M away from where GPS woke up, so pottering around the property
@@ -99,7 +100,7 @@ class TripService : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == STOP) { stop(this); return START_NOT_STICKY }
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Trip recording", NotificationManager.IMPORTANCE_LOW))
         ServiceCompat.startForeground(this, 4417, notification("Using GPS while you move"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -112,7 +113,8 @@ class TripService : Service() {
                 if (low) pauseForLowPower() else resumeAfterLowPower()
             }
         }
-        return START_NOT_STICKY
+        // Sticky: if the system ever ends the service, it comes back instead of silently turning recording off.
+        return START_STICKY
     }
 
     private fun notification(text: String): Notification {
@@ -134,7 +136,13 @@ class TripService : Service() {
         bucket = b
         val (every, metres) = when (b) { 0 -> 10_000L to 10f; 1 -> 6_000L to 15f; else -> 5_000L to 30f }
         // GPS only: network fixes jump by hundreds of metres and would draw fake trips.
-        runCatching { lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, every, metres, listener) }.onFailure { stopSelf() }
+        // A failure (GPS switched off, permission blip) never turns recording off: it just tries again shortly.
+        runCatching { lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, every, metres, listener) }.onFailure {
+            bucket = -1
+            note("Waiting for GPS")
+            handler.removeCallbacks(retryGps)
+            handler.postDelayed(retryGps, 60_000L)
+        }
     }
 
     private fun startGps() {
@@ -193,7 +201,9 @@ class TripService : Service() {
         handler.removeCallbacksAndMessages(null)
         motion?.let { runCatching { sensors?.cancelTriggerSensor(onMotion, it) } }
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }
-        JwTrips.finish(this); JwTrips.setRecording(false)
+        JwTrips.finish(this)
+        // Only an explicit Stop turns recording off; the system ending the service doesn't.
+        if (!wanted(this)) JwTrips.setRecording(false)
         super.onDestroy()
     }
 
@@ -206,7 +216,18 @@ class TripService : Service() {
         private const val PROBE_MS = 4 * 60_000L
         private const val IDLE_AFTER_MS = 5 * 60_000L
         private const val WAKE_EVERY_MS = 20 * 60_000L
-        fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, TripService::class.java))
-        fun stop(c: Context) { c.stopService(Intent(c, TripService::class.java)) }
+        private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("jw_trips_prefs", Context.MODE_PRIVATE)
+        /** Whether you've switched trip recording on. Trips starting and ending never change this. */
+        fun wanted(c: Context) = prefs(c).getBoolean("on", false)
+        fun start(c: Context) {
+            prefs(c).edit().putBoolean("on", true).apply()
+            JwTrips.setRecording(true)
+            ContextCompat.startForegroundService(c, Intent(c, TripService::class.java))
+        }
+        fun stop(c: Context) {
+            prefs(c).edit().putBoolean("on", false).apply()
+            JwTrips.setRecording(false)
+            c.stopService(Intent(c, TripService::class.java))
+        }
     }
 }
