@@ -68,6 +68,8 @@ internal fun releaseNotificationSnapshot(
 
 object NewReleaseNotifications {
     const val ACTION_OPEN = "com.lastwave.app.OPEN_NEW_RELEASES"
+    /** Opens the app on Home, where the followed artists' releases shelf lives. */
+    const val ACTION_OPEN_FOLLOWED = "com.lastwave.app.OPEN_FOLLOWED_RELEASES"
     internal const val CHANNEL_ID = "new_music_releases"
 
     fun schedule(context: Context) {
@@ -112,7 +114,7 @@ object NewReleaseNotifications {
     internal fun show(context: Context, releases: List<YouTubePlaylistSummary>) {
         if (releases.isEmpty() || !enabled(context)) return
         val intent = Intent(context, MainShellActivity::class.java).apply {
-            action = ACTION_OPEN
+            action = ACTION_OPEN_FOLLOWED
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
@@ -129,7 +131,7 @@ object NewReleaseNotifications {
             .setNumber(releases.size)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .build()
         context.getSystemService(NotificationManager::class.java)?.notify(6_301, notification)
     }
@@ -143,45 +145,33 @@ interface NewReleaseNotificationDependencies {
 }
 
 class NewReleaseNotificationWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    /** Only releases from artists you follow: nothing from the recommended YouTube Music feed. */
     override suspend fun doWork(): Result {
         NewReleaseNotifications.createChannel(applicationContext)
         if (!NewReleaseNotifications.enabled(applicationContext)) return Result.success()
         if (com.lastwave.app.data.power.PowerProfile.lowPowerNow()) return Result.success()
         if (com.lastwave.app.data.network.DataMeter.savingNow() && com.lastwave.app.data.network.DataMeter.mobile.value) return Result.success()
         return try {
-            val dependencies = EntryPointAccessors.fromApplication(
-                applicationContext, NewReleaseNotificationDependencies::class.java,
-            )
-            val api = dependencies.innerTubeMusicApi()
-            val auth = dependencies.ytMusicAuthManager()
-            val loaded = withTimeoutOrNull(45_000) {
-                val connection = auth.awaitLoadedConnection()
-                connection to api.fetchNewReleasesPage()
-            } ?: return retryOrWait()
-            val (connection, page) = loaded
-            if (auth.connection.value != connection) return retryOrWait()
-            val releases = page.directTracks.filter { track -> track.videoId.isNotBlank() }.map { track ->
-                YouTubePlaylistSummary(id = "video:${track.videoId}", title = track.title, author = track.artist)
-            } + page.albums
+            val entry = com.lastwave.app.data.follow.followEntry(applicationContext)
+            if (entry.followed().names.value.isEmpty()) return Result.success()
+            val store = entry.releases()
+            store.refresh(force = true)
             currentCoroutineContext().ensureActive()
-            if (releases.isEmpty()) return retryOrWait()
-
-            val preferences = applicationContext.getSharedPreferences("new_release_notifications", Context.MODE_PRIVATE)
-            val audience = releaseNotificationAudience(connection, api.getEffectiveHlGl())
-            val previousIds = if (preferences.getString("audience", null) == audience) {
-                preferences.getString("seen_ids", null)?.let { encoded ->
-                    runCatching {
-                        val ids = JSONArray(encoded)
-                        List(ids.length()) { ids.getString(it) }
-                    }.getOrNull()
-                }
-            } else null
+            val norm = com.lastwave.app.data.jellyfin.importer.ImportMatcher::norm
+            val cutoff = System.currentTimeMillis() - 30L * 24 * 3_600_000L
+            val releases = store.releases.value.filter { it.dateMs >= cutoff }.map {
+                YouTubePlaylistSummary(id = "rel:${norm(it.artist)}|${norm(it.title)}", title = it.title, author = it.artist)
+            }
+            val preferences = applicationContext.getSharedPreferences("followed_release_notifications", Context.MODE_PRIVATE)
+            val previousIds = preferences.getString("seen_ids", null)?.let { encoded ->
+                runCatching {
+                    val ids = JSONArray(encoded)
+                    List(ids.length()) { ids.getString(it) }
+                }.getOrNull()
+            }
             val snapshot = releaseNotificationSnapshot(releases, previousIds)
             NewReleaseNotifications.show(applicationContext, snapshot.unseen)
-            val saved = preferences.edit()
-                .putString("audience", audience)
-                .putString("seen_ids", JSONArray(snapshot.seenIds).toString())
-                .commit()
+            val saved = preferences.edit().putString("seen_ids", JSONArray(snapshot.seenIds).toString()).commit()
             if (saved) Result.success() else retryOrWait()
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()

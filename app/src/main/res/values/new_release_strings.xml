@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="release_notifications_channel">New music releases</string>
-    <string name="release_notifications_description">Fresh music from your YouTube Music new releases feed</string>
-    <string name="release_notifications_title">New music is out</string>
+    <string name="release_notifications_description">New releases from artists you follow</string>
+    <string name="release_notifications_title">New from artists you follow</string>
 </resources>
