@@ -29,6 +29,7 @@ class DjEngine @Inject constructor(
     private val graph: com.lastwave.app.data.taste.ListeningGraph,
     private val ranker: com.lastwave.app.data.taste.Ranker,
     private val discovery: com.lastwave.app.data.taste.Discovery,
+    private val search: com.lastwave.app.data.search.SearchRepository,
 ) {
     private class Cand(val track: PlayableTrack, val genres: List<String>, val favourite: Boolean, val note: String? = null)
 
@@ -210,6 +211,13 @@ class DjEngine @Inject constructor(
             loaded = loaded.map { (sg, c) -> if (c.isEmpty()) sg to (local[sg.tag] ?: emptyList()) else sg to c }
         }
 
+        // Online but the server is down: thin categories get YouTube Music songs added to what's downloaded.
+        if (connectivity.mode.value == JellyConnectivity.Mode.NO_SERVER) {
+            loaded = coroutineScope {
+                loaded.map { (sg, c) -> async { sg to if (c.size >= sg.count * 2) c else c + youtube(sg) } }
+            }.map { it.await() }
+        }
+
         // Memory: nothing played in the last 6 hours or skipped in the last 4 days comes back, and "new to you" picks must never have been played before
         // (in any session, from any source). A category with nothing left falls back to its unfiltered list, except "new" ones.
         val seen = runCatching { discovery.snapshot() }.getOrNull()
@@ -286,6 +294,20 @@ class DjEngine @Inject constructor(
     }
 
     fun hasConnection(): Boolean = connectivity.online.value
+
+    /** YouTube Music songs for a category (a genre, an artist, a mood or an era); other kinds have no search of their own. */
+    private suspend fun youtube(sg: Seg): List<Cand> {
+        val q = when {
+            sg.tag.startsWith("genre:") || sg.tag.startsWith("mood:") -> sg.tag.substringAfter(':') + " music"
+            sg.tag.startsWith("artist:") -> sg.tag.substringAfter(':')
+            sg.tag.startsWith("era:") -> sg.why + " hits"
+            else -> return emptyList()
+        }
+        val hits = runCatching { kotlinx.coroutines.withTimeoutOrNull(6_000L) { search.search(com.lastwave.app.data.search.SearchTab.TRACKS, q) } }.getOrNull().orEmpty()
+        return hits.filter { !it.videoId.isNullOrBlank() }.map {
+            Cand(PlayableTrack(title = it.name, artist = it.artist.orEmpty(), album = it.subtitle, artworkUrl = it.artworkUrl, videoId = it.videoId, durationMs = it.durationMs), emptyList(), false)
+        }
+    }
 
     private fun keyOf(t: PlayableTrack) = t.internalTrackId ?: (TasteEngine.norm(t.artist) + "|" + TasteEngine.norm(t.title))
 

@@ -243,7 +243,7 @@ class LyricMeaning @Inject constructor(
         val online = g.first
         val geminiError = g.second
         if (!quiet) lastViaGemini = online != null
-        val out = online ?: if (useDevice && _enabled.value && _installed.value) onDevice(t, text, extra) else null
+        val out = online ?: if (useDevice && _enabled.value && _installed.value) onDevice(t, text, extra, quiet) else null
         // Never hide why Gemini failed just because the phone model answered instead.
         if (quiet) _error.value = keptError
         else if (online == null && geminiError != null) _error.value = if (out != null) "$geminiError Showing the phone model\u2019s answer instead." else geminiError
@@ -341,7 +341,7 @@ class LyricMeaning @Inject constructor(
         }
     }
 
-    private suspend fun onDevice(t: PlayableTrack, original: String, extra: String?): String? {
+    private suspend fun onDevice(t: PlayableTrack, original: String, extra: String?, background: Boolean): String? {
         val text = forSmallModel(t, original)
         // Prompt + answer must fit the model's 1280-token window or the native library aborts the whole app.
         // Non-Latin text (Cyrillic, CJK) costs roughly a token per character, so budget by estimated tokens, not characters.
@@ -351,13 +351,17 @@ class LyricMeaning @Inject constructor(
             "First decide whether it is serious or a joke: loud, exaggerated, crude brags and absurd images usually mean a joke or parody, not real events. " +
             "Say that tone clearly. Use only what the lyrics say, never call something disturbing or dark unless the lyrics are plainly serious, " +
             "and don't invent characters, fantasy worlds, names or events. If you can't tell, say the meaning is unclear."
-        return generate("You explain what songs mean in plain, short English. You never invent facts.", ask)
+        return generate("You explain what songs mean in plain, short English. You never invent facts.", ask, background)
     }
 
     /** Runs one prompt on the phone model and frees it again. Gemma has no system role, so [system] leads its user turn. */
-    private suspend fun generate(system: String, ask: String): String? = lock.withLock {
+    private suspend fun generate(system: String, ask: String, background: Boolean = false): String? = lock.withLock {
         // A cut-off or non-model file crashes the native loader instead of throwing, so look before loading.
         if (!looksLikeModel()) { _error.value = "The model file is damaged. Delete it and download it again."; return@withLock null }
+        if (engine == null && !safeToLoad(background)) {
+            if (!background) _error.value = "Not enough free memory to start the model right now. Close some apps and try again."
+            return@withLock null
+        }
         val llm = engine ?: runCatching {
             LlmInference.createFromOptions(
                 context,
@@ -439,7 +443,7 @@ class LyricMeaning @Inject constructor(
     private suspend fun quick(system: String, ask: String): String? = withContext(Dispatchers.Default) {
         // Small jobs must not replace what the lyric card shows.
         val kept = _error.value
-        generate(system, ask).also { _error.value = kept }
+        generate(system, ask, background = true).also { _error.value = kept }
     }
 
     /** Cuts [s] to about [budget] tokens: ASCII counts 0.3 per character, anything else 1.0 (worst case). */
@@ -454,6 +458,26 @@ class LyricMeaning @Inject constructor(
 
     /** A cut-off download crashes the native loader instead of throwing; real models are hundreds of MB. */
     private fun looksLikeModel(): Boolean = runCatching { modelFile.length() > 50_000_000L }.getOrDefault(false)
+
+    /**
+     * Loading ~1 GB of weights over and over on a phone that is short of memory, hot or on battery saver strains the whole system,
+     * not just this app. Anything the user didn't ask for just now (background = true) waits for better conditions.
+     */
+    private fun safeToLoad(background: Boolean): Boolean {
+        val mi = android.app.ActivityManager.MemoryInfo()
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+        if (mi.lowMemory || mi.availMem < modelFile.length() * 2) return false
+        if (!background) return true
+        val hot = android.os.Build.VERSION.SDK_INT >= 29 &&
+            (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE
+        return !hot && !com.lastwave.app.data.power.PowerProfile.lowPowerNow()
+    }
+
+    /** Called when the system wants memory back; skipped if a job is running (it frees the model itself). */
+    fun releaseForMemoryPressure() {
+        if (!lock.tryLock()) return
+        try { closeEngine() } finally { lock.unlock() }
+    }
 
     private fun closeEngine() {
         runCatching { engine?.close() }

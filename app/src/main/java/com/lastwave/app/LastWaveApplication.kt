@@ -210,6 +210,11 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
                 runCatching { com.lastwave.app.data.music.potoken.BotGuardTokenGenerator.releaseForMemoryPressure() }
             }
         }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            applicationScope.launch {
+                runCatching { com.lastwave.app.data.behind.LyricMeaning.get(this@LastWaveApplication).releaseForMemoryPressure() }
+            }
+        }
     }
 
     @OptIn(ExperimentalCoilApi::class)
