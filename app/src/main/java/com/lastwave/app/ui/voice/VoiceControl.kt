@@ -91,6 +91,10 @@ class VoiceControl @Inject constructor(
             val mins = (m.groupValues[5].ifEmpty { m.groupValues[7] }).toIntOrNull() ?: return "How many minutes?"
             player.setSleepTimerMinutes(mins); return "Sleep timer $mins min"
         }
+        Regex("^(set )?(a )?(sleep timer|timer)( for| after)? (\\d+) songs?$|^sleep after (\\d+) songs?$").find(n)?.let { m ->
+            val songs = (m.groupValues[5].ifEmpty { m.groupValues[6] }).toIntOrNull()?.takeIf { it > 0 } ?: return "How many songs?"
+            player.setSleepTimerSongs(songs); return "Sleep timer $songs songs"
+        }
         if (Regex("^(cancel|stop|clear|turn off) (the )?(sleep )?timer$").matches(n)) { player.setSleepTimerMinutes(0); return "Timer off" }
 
         // Playback

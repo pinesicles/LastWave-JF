@@ -148,8 +148,12 @@ class DjController @Inject constructor(
         }
     }
 
+    /** The sleep timer is about to stop the music: stay quiet rather than talk over the fade. */
+    private fun closingForSleep(player: MusicPlayer) = player.state.value.sleepTimerRemainingMs?.let { it < 90_000L } == true
+
     /** Speaks [line], easing the music down first and back up afterwards (unless the music is paused for it). */
     private suspend fun say(player: MusicPlayer, line: String, duck: Boolean) {
+        if (closingForSleep(player)) return
         if (!duck) { runCatching { voice.speak(line) }; return }
         val full = player.state.value.appVolume
         if (curVol < 0f) curVol = full
@@ -167,6 +171,7 @@ class DjController @Inject constructor(
 
     /** Drops the music to the DJ level right away (no ramp), so a song that starts under a line never starts loud. */
     private fun duckNow(player: MusicPlayer) {
+        if (closingForSleep(player)) return
         val full = player.state.value.appVolume
         curVol = full * 0.22f
         player.setSpeechVolume(curVol)

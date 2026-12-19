@@ -621,16 +621,19 @@ fun TrackContextMenuSheet(
         var customMinutes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
         val customDuration = customMinutes.toIntOrNull()?.takeIf { it > 0 }
         var showCustomDialog by remember { mutableStateOf(false) }
+        var customSongs by remember { mutableStateOf(false) }
+        var finishSong by remember { mutableStateOf(musicPlayer.sleepFinishSong) }
 
         if (showCustomDialog) {
             AlertDialog(
                 onDismissRequest = { showCustomDialog = false },
                 title = { Text(stringResource(R.string.menu_custom_sleep_timer)) },
                 text = {
+                  androidx.compose.foundation.layout.Column {
                     OutlinedTextField(
                         value = customMinutes,
                         onValueChange = { customMinutes = it },
-                        label = { Text(stringResource(R.string.menu_minutes)) },
+                        label = { Text(if (customSongs) "Songs" else stringResource(R.string.menu_minutes)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         isError = customMinutes.isNotEmpty() && customDuration == null,
@@ -641,12 +644,17 @@ fun TrackContextMenuSheet(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    androidx.compose.foundation.layout.Row(Modifier.padding(top = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Count songs instead of minutes", Modifier.weight(1f))
+                        androidx.compose.material3.Switch(checked = customSongs, onCheckedChange = { customSongs = it })
+                    }
+                  }
                 },
                 confirmButton = {
                     TextButton(
                         enabled = customDuration != null,
                         onClick = {
-                            customDuration?.let { musicPlayer.setSleepTimerMinutes(it) }
+                            customDuration?.let { if (customSongs) musicPlayer.setSleepTimerSongs(it) else musicPlayer.setSleepTimerMinutes(it) }
                             onDismiss()
                         },
                     ) { Text(stringResource(R.string.menu_set_timer)) }
@@ -695,6 +703,10 @@ fun TrackContextMenuSheet(
                         },
                     )
                 }
+            }
+            androidx.compose.foundation.layout.Row(Modifier.padding(top = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Finish the song before stopping", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.Switch(checked = finishSong, onCheckedChange = { finishSong = it; musicPlayer.sleepFinishSong = it })
             }
             // Counting songs instead of minutes: it stops when the last one ends, after a short fade.
             androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))

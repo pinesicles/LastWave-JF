@@ -494,6 +494,10 @@ class MusicPlayer @Inject constructor(
     /** Songs still to play (the current one counts) before the timer stops playback; 0 = not counting songs. */
     private var sleepSongsLeft = 0
     private var sleepFading = false
+    /** Minute timers wait for the end of a song instead of cutting one off. */
+    var sleepFinishSong: Boolean
+        get() = appContext.getSharedPreferences("jw_sleep", Context.MODE_PRIVATE).getBoolean("finish_song", false)
+        set(v) { appContext.getSharedPreferences("jw_sleep", Context.MODE_PRIVATE).edit().putBoolean("finish_song", v).apply() }
     @Volatile
     internal var crossfadeEnabled = false
     internal var logicalShuffleEnabled = false
@@ -4538,8 +4542,19 @@ class MusicPlayer @Inject constructor(
 
     /** Time until the timer fires: the clock deadline, or the end of the last of the chosen songs, whichever comes first. */
     private fun sleepRemainingMs(): Long? {
-        val byClock = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())
         val dur = player.duration
+        var byClock = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())
+        if (byClock != null && sleepFinishSong && dur != C.TIME_UNSET) {
+            val left = dur - player.currentPosition
+            val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it).toPlayableTrack().durationMs } ?: 0L
+            // Stop on a song boundary: play this one out if the time runs out inside it, or if the next song would get less than half played.
+            // Becomes "stop after this song", which also holds if the queue moves on before the tick notices the song end.
+            if (byClock < left || (next > 0 && byClock - left < next / 2)) {
+                sleepTimerDeadlineMs = null
+                sleepSongsLeft = 1
+                byClock = null
+            }
+        }
         val bySongs = if (sleepSongsLeft > 0 && dur != C.TIME_UNSET) (dur - player.currentPosition) + (sleepSongsLeft - 1) * dur else null
         return listOfNotNull(byClock, bySongs).minOrNull()
     }
