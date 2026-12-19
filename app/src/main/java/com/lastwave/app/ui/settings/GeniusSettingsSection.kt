@@ -36,7 +36,7 @@ class GeniusViewModel @Inject constructor(val client: GeniusClient, val behind: 
 
 /** Genius token for lyric annotations in "Behind the song". */
 @Composable
-fun GeniusSettingsSection(vm: GeniusViewModel = hiltViewModel()) {
+fun GeniusSettingsSection(story: Boolean = false, vm: GeniusViewModel = hiltViewModel()) {
     val connected by vm.client.connected.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf(false) }
     val primary = MaterialTheme.colorScheme.primaryContainer
@@ -45,8 +45,8 @@ fun GeniusSettingsSection(vm: GeniusViewModel = hiltViewModel()) {
     var wifi by remember { mutableStateOf(vm.behind.preloadWifi) }
     var data by remember { mutableStateOf(vm.behind.preloadData) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("Song story")
-        SettingsGroup(rowCount = 2) { index, position ->
+        if (story) SectionLabel("Song story")
+        if (story) SettingsGroup(rowCount = 2) { index, position ->
             when (index) {
                 0 -> SettingsToggleCard(
                     icon = Icons.Filled.Wifi, iconContainer = primary, iconTint = onPrimary,
@@ -60,8 +60,8 @@ fun GeniusSettingsSection(vm: GeniusViewModel = hiltViewModel()) {
                 )
             }
         }
-        SectionLabel("Genius")
-        SettingsGroup(rowCount = if (connected) 2 else 1) { index, position ->
+        if (!story) SectionLabel("Genius")
+        if (!story) SettingsGroup(rowCount = if (connected) 2 else 1) { index, position ->
             when (index) {
                 0 -> SettingsActionCard(
                     icon = Icons.Filled.FormatQuote, iconContainer = primary, iconTint = onPrimary,
@@ -77,7 +77,7 @@ fun GeniusSettingsSection(vm: GeniusViewModel = hiltViewModel()) {
             }
         }
     }
-    if (editing) {
+    if (editing && !story) {
         val scope = rememberCoroutineScope()
         val uri = LocalUriHandler.current
         var token by remember { mutableStateOf("") }
@@ -117,3 +117,7 @@ fun GeniusSettingsSection(vm: GeniusViewModel = hiltViewModel()) {
         )
     }
 }
+
+/** Lyrics: get "Behind the song" stories ready ahead of time. */
+@Composable
+fun SongStorySettings() = GeniusSettingsSection(story = true)

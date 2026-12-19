@@ -34,9 +34,22 @@ import javax.inject.Inject
 @HiltViewModel
 class LyricMeaningViewModel @Inject constructor(val model: LyricMeaning) : ViewModel()
 
-/** Optional on-device model that explains what a song's lyrics mean in Behind the song. */
+private enum class AiPart { KEY, PRELOAD, PHONE }
+
+/** Connectors: the free Gemini key that explains lyrics while online. */
 @Composable
-fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
+fun GeminiSettings() = LyricMeaningRows(AiPart.KEY)
+
+/** Lyrics: write each queued song's meaning before you open it. */
+@Composable
+fun LyricPreloadSettings() = LyricMeaningRows(AiPart.PRELOAD)
+
+/** Integrations: the optional on-device model and the jobs it does (lyrics, genres, voice, DJ lines). */
+@Composable
+fun PhoneModelSettings() = LyricMeaningRows(AiPart.PHONE)
+
+@Composable
+private fun LyricMeaningRows(part: AiPart, vm: LyricMeaningViewModel = hiltViewModel()) {
     val m = vm.model
     val enabled by m.enabled.collectAsStateWithLifecycle()
     val installed by m.installed.collectAsStateWithLifecycle()
@@ -53,6 +66,7 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
     // Back the key up to the account on your Jellyfin server shortly after it changes, so your desktop can use it too.
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     androidx.compose.runtime.LaunchedEffect(geminiKey, geminiModel) {
+        if (part != AiPart.KEY) return@LaunchedEffect
         kotlinx.coroutines.delay(2_000)
         runCatching {
             val account = com.lastwave.app.data.account.AccountSync.get(appCtx)
@@ -61,21 +75,21 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("Lyric meaning online (Gemini)")
-        OutlinedTextField(
+        if (part == AiPart.KEY) SectionLabel("Gemini")
+        if (part == AiPart.KEY) OutlinedTextField(
             value = geminiKey, onValueChange = { geminiKey = it; m.geminiKey = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Gemini API key") }, maxLines = 1,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             supportingText = { Text("Free from Google AI Studio. With a key, \u201cExplain this song\u201d uses Gemini while you\u2019re online, and falls back to the model on this phone offline. On the free plan Google may use what you send (the lyrics) to improve its products.") },
         )
-        androidx.compose.material3.TextButton(onClick = { runCatching { uri.openUri("https://aistudio.google.com/apikey") } }) { Text("Get a free key") }
-        if (geminiKey.isNotBlank()) OutlinedTextField(
+        if (part == AiPart.KEY) androidx.compose.material3.TextButton(onClick = { runCatching { uri.openUri("https://aistudio.google.com/apikey") } }) { Text("Get a free key") }
+        if (part == AiPart.KEY && geminiKey.isNotBlank()) OutlinedTextField(
             value = geminiModel, onValueChange = { geminiModel = it; m.geminiModel = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Gemini model") }, maxLines = 1,
             supportingText = { Text("Google renames models often. If you see \u201cdoesn\u2019t know the model\u201d, check the current free model names in AI Studio.") },
         )
-        if (geminiKey.isNotBlank() || (enabled && installed)) {
-            SectionLabel("Get ready for the next songs")
+        if (part == AiPart.PRELOAD && (geminiKey.isNotBlank() || (enabled && installed))) {
+            SectionLabel("Lyric meaning ahead of time")
             var wifi by remember { mutableStateOf(m.preloadWifi) }
             var data by remember { mutableStateOf(m.preloadData) }
             var phone by remember { mutableStateOf(m.preloadDevice) }
@@ -99,7 +113,19 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
                 }
             }
         }
-        SectionLabel("Lyric meaning on this phone")
+        if (part == AiPart.PHONE) PhoneModelBody(m, enabled, installed, progress, error, url, { url = it }, token, { token = it }, scope)
+    }
+}
+
+@Composable
+private fun PhoneModelBody(
+    m: LyricMeaning, enabled: Boolean, installed: Boolean, progress: Float?, error: String?,
+    url: String, setUrl: (String) -> Unit, token: String, setToken: (String) -> Unit, scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val primary = MaterialTheme.colorScheme.primaryContainer
+    val onPrimary = MaterialTheme.colorScheme.onPrimaryContainer
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("AI on this phone")
         var small by remember { mutableStateOf(m.smallJobs) }
         var host by remember { mutableStateOf(m.djLines) }
         SettingsGroup(rowCount = if (installed) 4 else 1) { index, position ->
@@ -144,11 +170,11 @@ fun LyricMeaningSettingsSection(vm: LyricMeaningViewModel = hiltViewModel()) {
         }
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 4.dp)) }
         if (!installed) OutlinedTextField(
-            value = url, onValueChange = { url = it; m.modelUrl = it }, modifier = Modifier.fillMaxWidth(),
+            value = url, onValueChange = { setUrl(it); m.modelUrl = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Model link") }, supportingText = { Text("Qwen2.5 0.5B, 8-bit. Change it only if the link stops working.") }, maxLines = 2,
         )
         if (!installed) OutlinedTextField(
-            value = token, onValueChange = { token = it; m.hfToken = it }, modifier = Modifier.fillMaxWidth(),
+            value = token, onValueChange = { setToken(it); m.hfToken = it }, modifier = Modifier.fillMaxWidth(),
             label = { Text("Hugging Face token (optional)") },
             supportingText = { Text("Only for models behind a licence, like Gemma. Gemma 3 1B understands Russian and other languages far better than the default.") }, maxLines = 1,
         )

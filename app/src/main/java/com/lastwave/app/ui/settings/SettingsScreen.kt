@@ -950,10 +950,11 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.CONNECTORS -> {
-                        item { JellyfinSettingsSection() }
+                        item { JellyfinAccountSettings() }
                         item { AccountCard() }
                         item { DroppedNeedleSettingsSection() }
                         item { GeniusSettingsSection() }
+                        item { GeminiSettings() }
                         item { com.lastwave.app.ui.sync.SyncCenterSettingsEntry() }
                         items(connectorSettingsTabs) { connector ->
                             SettingsConnectorBlock(
@@ -980,6 +981,7 @@ fun SettingsScreen(
 
                     SettingsTab.INTEGRATIONS -> {
                         item { CarLyricsSettingsSection() }
+                        item { PhoneModelSettings() }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.set_discord_title))
@@ -1024,8 +1026,7 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.AUDIO -> {
-                        item { DjVoiceEntry() }
-                        item { TasteSettingsSection() }
+                        item { JellyfinQualitySettings() }
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_audio))
@@ -1498,10 +1499,11 @@ fun SettingsScreen(
                     }
                 }
             }
+                        item { DjVoiceEntry() }
+                        item { TasteSettingsSection() }
                     }
 
                     SettingsTab.APPEARANCE -> {
-                        item { PlayerLookEntry() }
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_appearance))
@@ -1713,7 +1715,6 @@ fun SettingsScreen(
                     }
 
                     SettingsTab.LYRICS -> {
-                        item { LyricMeaningSettingsSection() }
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(textContext.getString(R.string.set_lyrics_and_sync))
@@ -1907,9 +1908,12 @@ fun SettingsScreen(
                     }
                 }
             }
+                        item { LyricPreloadSettings() }
+                        item { SongStorySettings() }
                     }
 
                     SettingsTab.NOW_PLAYING -> {
+                        item { PlayerLookEntry() }
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(textContext.getString(R.string.set_bg_and_colors))
@@ -2638,6 +2642,7 @@ fun SettingsScreen(
 
 
 
+                        item { JellyfinDownloadSettings() }
                     }
 
                     SettingsTab.DATA_BACKUP -> {

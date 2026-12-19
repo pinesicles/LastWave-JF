@@ -448,7 +448,7 @@ internal fun SettingsToggleCard(
                 onClick = { onCheckedChange(!checked) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    detailViewer?.invoke(SettingDetailInfo(title, subtitle, checked))
+                    detailViewer?.invoke(SettingDetailInfo(title, SettingHelp.of(title) ?: subtitle, checked))
                 },
             ),
     ) {
@@ -544,7 +544,7 @@ internal fun SettingsToggleCard(
                 onClick = { onCheckedChange(!checked) },
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    detailViewer?.invoke(SettingDetailInfo(title, subtitle, checked))
+                    detailViewer?.invoke(SettingDetailInfo(title, SettingHelp.of(title) ?: subtitle, checked))
                 },
             ),
     ) {
@@ -614,10 +614,12 @@ internal fun SettingsActionCard(
 
     val haptic = LocalHapticFeedback.current
     val detailViewer = LocalSettingDetailViewer.current
-    val showDetails: (() -> Unit)? = if (detailDescription != null && detailViewer != null) {
+    // Every row can be held for its description; rows without a written one show their subtitle in full (it is cut to one line on the card).
+    val description = detailDescription ?: SettingHelp.of(title) ?: subtitle
+    val showDetails: (() -> Unit)? = if (detailViewer != null) {
         {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            detailViewer(SettingDetailInfo(title, detailDescription, value = subtitle))
+            detailViewer(SettingDetailInfo(title, description, value = subtitle.takeIf { it != description }))
         }
     } else null
 

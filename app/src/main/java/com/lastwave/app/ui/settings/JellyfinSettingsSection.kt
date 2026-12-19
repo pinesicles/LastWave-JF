@@ -64,9 +64,21 @@ private fun sizeLabel(bytes: Long): String = when {
     else -> "${bytes / (1L shl 20)} MB"
 }
 
-/** Jellyfin account, streaming quality, download rules and storage. Shown at the top of Settings. */
+/** Connectors: which server you're signed in to. */
 @Composable
-fun JellyfinSettingsSection(viewModel: JellyfinSettingsViewModel = hiltViewModel()) {
+fun JellyfinAccountSettings() = JellyfinRows("Jellyfin", listOf(0, 6))
+
+/** Audio: how Jellyfin songs are streamed. */
+@Composable
+fun JellyfinQualitySettings() = JellyfinRows("Jellyfin streaming", listOf(1, 2))
+
+/** Library: what downloading does and how much it keeps. */
+@Composable
+fun JellyfinDownloadSettings() = JellyfinRows("Jellyfin downloads", listOf(3, 4, 5))
+
+/** The Jellyfin rows listed in [rows] (0 server, 1 auto quality, 2 streaming, 3 download quality, 4 Wi-Fi only, 5 delete, 6 sign out), under one label. */
+@Composable
+private fun JellyfinRows(label: String, rows: List<Int>, viewModel: JellyfinSettingsViewModel = hiltViewModel()) {
     val session by viewModel.session.collectAsStateWithLifecycle()
     val kbps by viewModel.streamKbps.collectAsStateWithLifecycle()
     val wifiOnly by viewModel.wifiOnly.collectAsStateWithLifecycle()
@@ -80,9 +92,9 @@ fun JellyfinSettingsSection(viewModel: JellyfinSettingsViewModel = hiltViewModel
     val onPrimary = MaterialTheme.colorScheme.onPrimaryContainer
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel("Jellyfin")
-        SettingsGroup(rowCount = 7) { index, position ->
-            when (index) {
+        SectionLabel(label)
+        SettingsGroup(rowCount = rows.size) { index, position ->
+            when (rows[index]) {
                 0 -> SettingsActionCard(
                     icon = Icons.Filled.Dns, iconContainer = primary, iconTint = onPrimary,
                     title = session?.serverName?.ifBlank { null } ?: "Server",

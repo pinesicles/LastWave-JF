@@ -1,6 +1,8 @@
 package com.lastwave.app.ui.settings
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -231,6 +233,7 @@ internal fun ChoiceList(
 fun PlayerLookEntry() {
     val open = LocalJwOpen.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel("Header and buttons")
         SettingsGroup(rowCount = 1) { _, position ->
             SettingsActionCard(
                 icon = Icons.Filled.Palette,
@@ -273,10 +276,14 @@ private fun PlayerLookPage() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val viewer = LocalSettingDetailViewer.current
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = { onChange(!checked) }, onLongClick = { viewer?.invoke(SettingDetailInfo(title, SettingHelp.of(title) ?: subtitle, checked)) })
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
