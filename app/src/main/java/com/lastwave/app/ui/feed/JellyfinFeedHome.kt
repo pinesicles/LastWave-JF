@@ -244,17 +244,18 @@ private fun FeedSections(feedViewModel: JellyfinFeedViewModel, libraryViewModel:
             }
 
             val offlineMode = !state.online || (state.error != null && state.recentlyAdded.isEmpty())
-            if (offlineMode && state.offlineItems.isNotEmpty()) {
+            if (offlineMode) {
                 item(key = "offline-note") {
+                    val has = state.offlineItems.isNotEmpty()
                     Text(
-                        if (state.online) "Can't reach your server. Your downloads still work:"
-                        else "You're offline. Your downloads still work:",
+                        if (state.online) "Can't reach your server. " + if (has) "Your downloads still work:" else "Recommendations come from YouTube Music for now."
+                        else "You're offline. " + if (has) "Your downloads still work:" else "Download something to listen without a connection.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
-                item(key = "offline-shelf") {
+                if (state.offlineItems.isNotEmpty()) item(key = "offline-shelf") {
                     AlbumShelf("Available offline", state.offlineItems, feedViewModel, session, libraryViewModel)
                 }
                 item(key = "offline-releases") { NewReleasesShelf() }

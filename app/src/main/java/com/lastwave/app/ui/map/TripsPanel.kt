@@ -30,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +39,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.lastwave.app.data.trips.JwTrips
+import com.lastwave.app.data.trips.TripMusic
 import com.lastwave.app.data.trips.TripService
+import com.lastwave.app.ui.player.LocalMusicPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Date
 
 private val QUICK_LABELS = listOf("To work", "From work", "To store", "From store", "To home", "Commute", "Walk")
@@ -78,7 +84,12 @@ fun TripsPanel(selected: Long?, onSelect: (JwTrips.Trip?) -> Unit, modifier: Mod
                     else ask.launch(arrayOf(fine, Manifest.permission.ACCESS_COARSE_LOCATION))
                 })
             }
-            if (sel != null) TripEditor(sel, onBack = { onSelect(null) })
+            var keep by remember { mutableStateOf(com.lastwave.app.data.taste.JwPredict.trips(context)) }
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Keep music for my usual trips on the phone (Wi-Fi only)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Switch(checked = keep, onCheckedChange = { keep = it; com.lastwave.app.data.taste.JwPredict.setTrips(context, it) })
+            }
+            if (sel != null) TripEditor(sel, trips, onBack = { onSelect(null) })
             else if (trips.isEmpty()) Text("No trips yet.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.padding(top = 8.dp)) {
                 items(trips.sortedByDescending { it.start }, key = { it.id }) { t ->
@@ -93,8 +104,11 @@ fun TripsPanel(selected: Long?, onSelect: (JwTrips.Trip?) -> Unit, modifier: Mod
 }
 
 @Composable
-private fun TripEditor(t: JwTrips.Trip, onBack: () -> Unit) {
+private fun TripEditor(t: JwTrips.Trip, all: List<JwTrips.Trip>, onBack: () -> Unit) {
     val context = LocalContext.current
+    val player = LocalMusicPlayer.current
+    val scope = rememberCoroutineScope()
+    var status by remember(t.id) { mutableStateOf<String?>(null) }
     var text by remember(t.id) { mutableStateOf(t.label) }
     Column(Modifier.padding(top = 8.dp)) {
         Text(summary(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -107,6 +121,16 @@ private fun TripEditor(t: JwTrips.Trip, onBack: () -> Unit) {
             value = text, onValueChange = { text = it; JwTrips.rename(context, t.id, it) },
             label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions.Default,
         )
+        // Everything played on trips with this label (or just this trip if unlabelled), most-played first.
+        TextButton(onClick = {
+            scope.launch {
+                status = "Finding your songs…"
+                val tracks = withContext(Dispatchers.IO) { TripMusic.playable(context, TripMusic.songs(context, TripMusic.sameLabel(all, t))) }
+                status = if (tracks.isEmpty()) "No songs from your library were played on this trip." else null
+                if (tracks.isNotEmpty()) player.playQueue(tracks, 0, sourceLabel = t.label.ifBlank { "Trip" } + " soundtrack")
+            }
+        }) { Text("Play this trip's music") }
+        status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Row {
             TextButton(onClick = onBack) { Text("Back") }
             TextButton(onClick = { JwTrips.delete(context, t.id); onBack() }) { Text("Delete trip") }
