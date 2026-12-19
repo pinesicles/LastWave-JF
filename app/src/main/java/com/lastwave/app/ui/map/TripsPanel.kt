@@ -126,7 +126,7 @@ private fun TripEditor(t: JwTrips.Trip, all: List<JwTrips.Trip>, onBack: () -> U
             scope.launch {
                 status = "Finding your songs…"
                 val tracks = withContext(Dispatchers.IO) { TripMusic.playable(context, TripMusic.songs(context, TripMusic.sameLabel(all, t))) }
-                status = if (tracks.isEmpty()) "No songs from your library were played on this trip." else null
+                status = if (tracks.isEmpty()) "Couldn't find any of this trip's songs to play." else null
                 if (tracks.isNotEmpty()) player.playQueue(tracks, 0, sourceLabel = t.label.ifBlank { "Trip" } + " soundtrack")
             }
         }) { Text("Play this trip's music") }

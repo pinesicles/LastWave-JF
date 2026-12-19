@@ -696,6 +696,24 @@ fun TrackContextMenuSheet(
                     )
                 }
             }
+            // Counting songs instead of minutes: it stops when the last one ends, after a short fade.
+            androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+            val songOptions = listOf(1 to "After this song", 3 to "After 3 songs", 5 to "After 5 songs")
+            ExpressiveSegmentedGroup {
+                songOptions.forEachIndexed { index, (songs, label) ->
+                    ExpressiveSegmentedOptionRow(
+                        selected = false,
+                        position = groupPositionFor(index, songOptions.size),
+                        title = label,
+                        showSelectionIndicator = false,
+                        onClick = {
+                            musicPlayer.setSleepTimerSongs(songs)
+                            showTimerDialog = false
+                            onDismiss()
+                        },
+                    )
+                }
+            }
         }
     }
 

@@ -491,6 +491,9 @@ class MusicPlayer @Inject constructor(
     private var tailPinnedSinceMs = 0L
     private var sleepTimerDeadlineMs: Long? = null
     private var sleepTimerStep = 0
+    /** Songs still to play (the current one counts) before the timer stops playback; 0 = not counting songs. */
+    private var sleepSongsLeft = 0
+    private var sleepFading = false
     @Volatile
     internal var crossfadeEnabled = false
     internal var logicalShuffleEnabled = false
@@ -1311,6 +1314,13 @@ class MusicPlayer @Inject constructor(
             ) {
                 swappingMediaId = null
                 return
+            }
+            // A song counted by the sleep timer is over; pause when the last one is (the tick pauses at its end, this covers a skip).
+            if (sleepSongsLeft > 0 && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) && --sleepSongsLeft == 0) {
+                sleepTimerDeadlineMs = null
+                sleepTimerStep = 0
+                targetPlayer.pause()
+                endSleepFade()
             }
             recordLocalListenSignal(reason)
             com.lastwave.app.data.taste.PlaySource.started(reason)
@@ -2435,11 +2445,16 @@ class MusicPlayer @Inject constructor(
                         _state.update { it.copy(sleepTimerRemainingMs = remaining?.coerceAtLeast(0)) }
                         cadenceMs = 500L
                     } else if (_state.value.current != null && playerDelegate.isInitialized()) {
-                        val remaining = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())
+                        val remaining = sleepRemainingMs()
                         if (remaining != null && remaining <= 0) {
                             sleepTimerDeadlineMs = null
                             sleepTimerStep = 0
+                            sleepSongsLeft = 0
                             player.pause()
+                            endSleepFade()
+                        } else if (remaining != null && remaining <= SLEEP_FADE_MS) {
+                            sleepFading = true
+                            setSpeechVolume(appVolume * remaining / SLEEP_FADE_MS)
                         }
                         if (outgoingPlayer != null) {
                             updateCrossfade(player.currentPosition.coerceAtLeast(0L))
@@ -4521,8 +4536,34 @@ class MusicPlayer @Inject constructor(
         setSleepTimerMinutes(SLEEP_TIMER_MINUTES[(sleepTimerStep + 1) % SLEEP_TIMER_MINUTES.size])
     }
 
+    /** Time until the timer fires: the clock deadline, or the end of the last of the chosen songs, whichever comes first. */
+    private fun sleepRemainingMs(): Long? {
+        val byClock = sleepTimerDeadlineMs?.minus(SystemClock.elapsedRealtime())
+        val dur = player.duration
+        val bySongs = if (sleepSongsLeft > 0 && dur != C.TIME_UNSET) (dur - player.currentPosition) + (sleepSongsLeft - 1) * dur else null
+        return listOfNotNull(byClock, bySongs).minOrNull()
+    }
+
+    /** The fade lowers only the player's output, so put it back once the timer has fired or been cancelled. */
+    private fun endSleepFade() {
+        if (!sleepFading) return
+        sleepFading = false
+        setSpeechVolume(appVolume)
+    }
+
+    /** Stops playback once [songs] songs have finished, counting the one playing now; fades out over its last seconds. */
+    fun setSleepTimerSongs(songs: Int) = onMain {
+        if (songs <= 0) return@onMain
+        sleepTimerDeadlineMs = null
+        sleepTimerStep = 0
+        sleepSongsLeft = songs
+        endSleepFade()
+    }
+
     fun setSleepTimerMinutes(minutes: Int) = onMain {
         if (minutes < 0) return@onMain
+        sleepSongsLeft = 0
+        endSleepFade()
         sleepTimerStep = SLEEP_TIMER_MINUTES.indexOf(minutes).coerceAtLeast(0)
         sleepTimerDeadlineMs = minutes.takeIf { it > 0 }
             ?.let { SystemClock.elapsedRealtime() + it * 60_000L }
@@ -4571,6 +4612,8 @@ class MusicPlayer @Inject constructor(
         unavailableSkipJob?.cancel()
         sleepTimerDeadlineMs = null
         sleepTimerStep = 0
+        sleepSongsLeft = 0
+        sleepFading = false
         // Save the podcast resume position before the queue is torn down.
         checkpointPodcastProgress()
         player.stop()
@@ -9923,6 +9966,7 @@ class MusicPlayer @Inject constructor(
             PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
         )
         val SLEEP_TIMER_MINUTES = intArrayOf(0, 15, 30, 60)
+        private const val SLEEP_FADE_MS = 20_000L
     }
 }
 
