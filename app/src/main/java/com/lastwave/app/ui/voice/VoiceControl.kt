@@ -74,8 +74,19 @@ class VoiceControl @Inject constructor(
         }
         if (Regex("^(what('s| is) (this|playing|that)( song| track)?|what song is (this|that)|who sings this|who is this|name this song|what am i listening to)$").matches(n)) {
             val t = player.state.value.current ?: return "Nothing is playing"
-            return "${t.title} by ${t.artist}"
+            return aloud(dj, "${t.title} by ${t.artist}")
         }
+        readOut(dj, n)?.let { return it }
+        Regex("^(open|show|go to|take me to)( the| my)? (settings|downloads|storage|stat(istic)?s|listening stats|insights|genres|discover|new releases)$").find(n)?.let { m ->
+            val to = when (m.groupValues[3]) {
+                "settings" -> Screen.Settings; "downloads" -> Screen.Downloads; "storage" -> Screen.Storage
+                "insights" -> Screen.Insights; "genres" -> Screen.Genres; "discover" -> Screen.Discover
+                "new releases" -> Screen.NewReleases; else -> Screen.ListeningStats
+            }
+            // Pushed screens sit under the full player, so close it first.
+            _ui.tryEmit(VoiceUi.CLOSE); routes.navigateTo(to.route); return "Opening ${m.groupValues[3]}"
+        }
+        if (Regex("^(go |take me )?(home|back home|to the home screen)$").matches(n)) return open(VoiceUi.CLOSE, "Home")
 
         // Seeking and timers
         Regex("^(skip|go|jump|fast forward|forward|rewind|back|go back|skip back|skip forward)( ahead| forward| back| backwards)? ?(\\d+|a|ten|twenty|thirty|sixty) ?(seconds?|secs?|minutes?|mins?)$").find(n)?.let { m ->
@@ -181,6 +192,64 @@ class VoiceControl @Inject constructor(
         // Loosely worded: the phone model (if installed) rewrites it as a command the grammar knows, once.
         if (!viaModel) com.lastwave.app.data.behind.LyricMeaning.get(context).interpret(said)?.takeIf { it != n }?.let { return handle(it, viaModel = true) }
         return "Didn't understand \"$said\""
+    }
+
+    /** Says [text] with the DJ's voice and returns a short version for the reply pill. */
+    private suspend fun aloud(dj: DjController, text: String): String {
+        runCatching { dj.readOut(player, text) }
+        return if (text.length <= 110) text else text.take(107).trimEnd() + "..."
+    }
+
+    /**
+     * Read-out mode: questions about what is playing, answered out loud from the song story and credits (the same data as
+     * Behind the song, saved copy first). Returns null when [n] isn't such a question. Credits: with no role asked, only the
+     * important ones (writer, producer, composer) are read.
+     */
+    private suspend fun readOut(dj: DjController, n: String): String? {
+        val q = Regex("^(who|what|which|when|how|tell me|read|read me|say)\\b").find(n) ?: return null
+        val t = player.state.value.current
+        fun has(p: String) = Regex(p).containsMatchIn(n)
+        val next = has("^what('s| is) (next|coming up|up next|playing next)$|^what plays next$")
+        val story = has("\\b(story|what('s| is) (this|it) (song |track )?about)\\b") && has("^(read|read me|tell me|what|say)")
+        val album = has("^(what|which) album")
+        val year = has("^(when|what year)\\b.*\\b(out|released?|made|came|year)\\b|^what year|release date")
+        val genre = has("^what (genre|kind of music|style)")
+        val role = Regex("\\b(wrote|written|writer|writers|composed|composer|produced|producer|mixed|engineered|engineer|mastered|arranged|played|plays|performed|performer|sang|vocals)\\b").find(n)?.value
+        val credits = role != null || has("^who (made|worked on|is behind|was behind|did)\\b|credits|people behind")
+        if (!(next || story || album || year || genre || credits)) return null
+        if (q.value == "who" && !credits) return null // "who sings this" is answered above
+        if (next) {
+            val s = player.state.value
+            val n1 = s.queue.getOrNull(s.currentIndex + 1) ?: return "Nothing is queued next"
+            return aloud(dj, "Next is ${n1.title} by ${n1.artist}")
+        }
+        t ?: return "Nothing is playing"
+        val b = runCatching { com.lastwave.app.data.behind.BehindRepository.get(context).load(t) }.getOrNull()
+            ?: return "I don't have anything on ${t.title} yet"
+        val line = when {
+            story -> b.story?.text?.let { cut(it, 520) } ?: "There's no story saved for this one"
+            album -> b.album?.let { "${t.title} is on $it" } ?: "I couldn't find the album"
+            year -> b.released?.let { "${t.title} came out $it" } ?: "I couldn't find the release date"
+            genre -> if (b.genres.isEmpty()) "I couldn't find a genre" else "It's " + b.genres.take(3).joinToString(", ")
+            else -> {
+                val want = role?.let { r -> val k = when {
+                    r.startsWith("writ") || r == "wrote" -> "Written"; r.startsWith("compos") -> "Compos"; r.startsWith("produc") -> "Produc"
+                    r.startsWith("mix") -> "Mix"; r.startsWith("engin") -> "Engineer"; r.startsWith("master") -> "Master"; r.startsWith("arrang") -> "Arrang"
+                    else -> "Perform|Vocal|Instrument" }
+                    Regex(k, RegexOption.IGNORE_CASE) }
+                val rows = b.credits.filter { c -> if (want != null) want.containsMatchIn(c.role) else Regex("Written|Produc|Compos", RegexOption.IGNORE_CASE).containsMatchIn(c.role) }
+                    .groupBy { it.role }
+                if (rows.isEmpty()) "I couldn't find that credit" else rows.entries.take(3).joinToString(". ") { (r, c) -> "$r ${c.take(4).joinToString(", ") { it.name }}" }
+            }
+        }
+        return aloud(dj, line)
+    }
+
+    /** At most [max] characters, ending at a sentence. */
+    private fun cut(s: String, max: Int): String {
+        if (s.length <= max) return s
+        val i = s.lastIndexOf(". ", max)
+        return if (i > 120) s.substring(0, i + 1) else s.take(max).trimEnd() + "..."
     }
 
     /** A mood, decade, genre, artist or song: the DJ finds it in your library and keeps going from there. */

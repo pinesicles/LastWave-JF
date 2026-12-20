@@ -363,6 +363,8 @@ class BehindRepository @Inject constructor(
     interface Entry { fun behind(): BehindRepository }
 
     companion object {
+        fun get(c: Context): BehindRepository = dagger.hilt.android.EntryPointAccessors.fromApplication(c.applicationContext, Entry::class.java).behind()
+
         /** For code outside Hilt (the player): preloads the story of the playing and next songs. */
         fun preload(c: Context, queue: List<PlayableTrack>, index: Int) =
             dagger.hilt.android.EntryPointAccessors.fromApplication(c.applicationContext, Entry::class.java).behind().preloadAround(queue, index)
