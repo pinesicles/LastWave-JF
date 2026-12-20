@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.feed
 
+import com.lastwave.app.ui.common.PlayingSourceBars
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -66,11 +67,15 @@ private fun FeedTileCard(tile: FeedTile, modifier: Modifier) {
             .combinedClickable(onClick = tile.onClick, onLongClick = tile.onLongClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (tile.heart || tile.icon != null) {
-            if (tile.heart) com.lastwave.app.ui.common.LikedCover(Modifier.size(56.dp))
-            else com.lastwave.app.ui.common.DjCover(Modifier.size(56.dp))
-        } else {
-            CoverImage(tile.coverUrl, RoundedCornerShape(0.dp), Modifier.size(56.dp))
+        androidx.compose.foundation.layout.Box(Modifier.size(56.dp)) {
+            if (tile.heart || tile.icon != null) {
+                if (tile.heart) com.lastwave.app.ui.common.LikedCover(Modifier.size(56.dp))
+                else com.lastwave.app.ui.common.DjCover(Modifier.size(56.dp))
+            } else {
+                CoverImage(tile.coverUrl, RoundedCornerShape(0.dp), Modifier.size(56.dp))
+            }
+            // Same name the list was started under (the DJ tile starts "DJ").
+            PlayingSourceBars(if (tile.heart || tile.icon == null) tile.title else "DJ")
         }
         Text(
             tile.title,

@@ -154,6 +154,10 @@ class CsvPlaylistImporter @Inject constructor(
             if (attempt > 0) delay(SEARCH_RETRY_BACKOFF_MS * attempt)
             verifiedSearch(raw, cleanArtist)?.let { return it }
         }
+        // Still nothing: the phone model (if set up) tries a cleaner spelling of the title and artist, once.
+        innerTube.rewriteForSearch(raw.title, cleanArtist)?.let { (t, a) ->
+            verifiedSearch(raw.copy(title = t, artist = a), a)?.let { return it }
+        }
         return null
     }
 

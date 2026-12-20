@@ -155,9 +155,13 @@ class InnerTubeMusicApi @Inject constructor(
     /** [findBestMatchOrNull], and when that finds nothing, once more with the phone model's cleaner spelling of the title and artist (if it is set up). For imports. */
     suspend fun findBestMatchWithHelp(title: String, artist: String): YouTubeMusicTrack? {
         findBestMatchOrNull(title, artist, prefetchStreams = false)?.let { return it }
-        val (t, a) = runCatching { com.lastwave.app.data.behind.LyricMeaning.get(appContext).rematch(title, artist) }.getOrNull() ?: return null
+        val (t, a) = rewriteForSearch(title, artist) ?: return null
         return findBestMatchOrNull(t, a, prefetchStreams = false)
     }
+
+    /** The phone model's cleaner spelling of a title and artist for a second search; null when it isn't set up or has nothing better. */
+    suspend fun rewriteForSearch(title: String, artist: String): Pair<String, String>? =
+        runCatching { com.lastwave.app.data.behind.LyricMeaning.get(appContext).rematch(title, artist) }.getOrNull()
     suspend fun findDownloadCandidates(title: String, artist: String, excludedVideoIds: Set<String> = emptySet(), limit: Int = 6): List<YouTubeMusicTrack> =
         findDownloadCandidatesImpl(title, artist, excludedVideoIds, limit)
     suspend fun isPlayable(title: String, artist: String): Boolean = isPlayableImpl(title, artist)

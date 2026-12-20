@@ -208,12 +208,20 @@ private fun FeedSections(feedViewModel: JellyfinFeedViewModel, libraryViewModel:
 
     when {
         !state.sessionLoaded -> CenteredProgress()
-        session == null -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "Not signed in to Jellyfin.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        session == null -> LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = LocalTopInset.current, bottom = FloatingNavDefaults.contentBottomPadding()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "map-signed-out") { com.lastwave.app.ui.map.HomeMapCard() }
+            item(key = "signed-out") {
+                Text(
+                    "Not signed in to Jellyfin.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                )
+            }
         }
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -245,6 +253,8 @@ private fun FeedSections(feedViewModel: JellyfinFeedViewModel, libraryViewModel:
 
             val offlineMode = !state.online || (state.error != null && state.recentlyAdded.isEmpty())
             if (offlineMode) {
+                // The map reads only this phone's plays and trips, so it stays when the server or the connection is gone.
+                item(key = "map-offline") { com.lastwave.app.ui.map.HomeMapCard() }
                 item(key = "offline-note") {
                     val has = state.offlineItems.isNotEmpty()
                     Text(

@@ -81,9 +81,15 @@ class LyricSingers @Inject constructor(
     companion object {
         private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
+        /** The artists as written ("A", "B", ...), in the same order and with the same splitting as [splitArtists]; singer N is entry N-1. */
+        fun displayArtists(artist: String): List<String> =
+            artist.split(SPLIT).map { it.trim() }.filter { norm(it).isNotEmpty() }.distinctBy { norm(it) }
+
+        private val SPLIT = Regex("""\s*(?:,|&|;|/|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bx\b|\band\b)\s*""", RegexOption.IGNORE_CASE)
+
         /** "A, B & C feat. D" -> normalised names; the album-artist part before "feat" counts as an artist too. */
         fun splitArtists(artist: String): List<String> =
-            artist.split(Regex("""\s*(?:,|&|;|/|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\bx\b|\band\b)\s*""", RegexOption.IGNORE_CASE))
+            artist.split(SPLIT)
                 .map { norm(it) }.filter { it.isNotEmpty() }.distinct()
     }
 }

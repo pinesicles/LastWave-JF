@@ -292,6 +292,9 @@ internal fun PlayerInlineLyrics(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        SingerLegend(target.lines, track.artist)
+                    }
                 }
                 !target.plainLyrics.isNullOrBlank() -> ModernPlainLyricsView(
                     plainLyrics = target.plainLyrics,

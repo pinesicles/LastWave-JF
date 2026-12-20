@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.library
 
+import com.lastwave.app.ui.common.PlayingSourceBars
 import com.lastwave.app.data.jellyfin.jellyfinItemIdOrNull
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Headset
@@ -543,7 +544,10 @@ private fun DjPlaylistCard() {
             .clickable { show = true }
             .padding(4.dp),
     ) {
-        com.lastwave.app.ui.common.DjCover(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
+        Box {
+            com.lastwave.app.ui.common.DjCover(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
+            PlayingSourceBars("DJ")
+        }
         Spacer(Modifier.height(6.dp))
         Text("DJ", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
@@ -562,7 +566,10 @@ private fun LikedSongsCard(onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(4.dp),
     ) {
-        com.lastwave.app.ui.common.LikedCover(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
+        Box {
+            com.lastwave.app.ui.common.LikedCover(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
+            PlayingSourceBars("Liked songs")
+        }
         Spacer(Modifier.height(6.dp))
         Text("Liked songs", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
@@ -709,6 +716,7 @@ internal fun CoverCard(
                 shape = if (round) CircleShape else RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f),
             )
+            if (!round) PlayingSourceBars(title)
             if (badge != CoverBadge.NONE) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)),

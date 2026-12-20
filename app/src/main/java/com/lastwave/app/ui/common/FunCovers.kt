@@ -3,7 +3,6 @@ package com.lastwave.app.ui.common
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -19,12 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -63,22 +62,16 @@ fun LikedCover(modifier: Modifier = Modifier, animated: Boolean = true) {
     }
 }
 
-/** The DJ: a spinning record over a dark violet-to-magenta gradient, with little equaliser bars. */
+/** The DJ: a spinning record centred on a dark violet-to-magenta gradient, with a needle resting on it. */
 @Composable
 fun DjCover(modifier: Modifier = Modifier, animated: Boolean = true) {
     val t = rememberInfiniteTransition(label = "dj")
     val spin by t.animateFloat(0f, if (animated) 360f else 0f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin")
-    val bars = (0 until 4).map { i ->
-        t.animateFloat(
-            0.25f, if (animated) 1f else 0.25f,
-            infiniteRepeatable(tween(480 + 130 * i, easing = FastOutSlowInEasing), RepeatMode.Reverse, StartOffset(i * 150)), label = "bar$i",
-        )
-    }
     Box(Modifier.then(modifier).background(Brush.linearGradient(listOf(Color(0xFF2B1B7A), Color(0xFF7B2FF7), Color(0xFFF107A3)), Offset.Zero, Offset.Infinite))) {
         Canvas(Modifier.fillMaxSize()) {
             val m = minOf(size.width, size.height)
-            val c = Offset(size.width / 2f, size.height * 0.42f)
-            val r = m * 0.32f
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val r = m * 0.34f
             val dark = Color(0xFF14121C)
             rotate(spin, c) {
                 drawCircle(dark, r, c)
@@ -87,13 +80,13 @@ fun DjCover(modifier: Modifier = Modifier, animated: Boolean = true) {
                 drawCircle(Brush.linearGradient(listOf(Color(0xFFFFC857), Color(0xFFFF5E87)), Offset(c.x - r * 0.36f, c.y - r * 0.36f), Offset(c.x + r * 0.36f, c.y + r * 0.36f)), r * 0.36f, c)
                 drawCircle(dark, r * 0.07f, c)
             }
-            val bw = m * 0.07f; val gap = m * 0.04f
-            val total = 4 * bw + 3 * gap
-            val x0 = (size.width - total) / 2f; val base = size.height * 0.93f
-            bars.forEachIndexed { i, b ->
-                val h = size.height * 0.17f * b.value
-                drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(x0 + i * (bw + gap), base - h), Size(bw, h), CornerRadius(bw / 2f))
-            }
+            // The needle stays still while the record turns: pivot top right, tip resting on the grooves.
+            val pivot = Offset(size.width * 0.86f, size.height * 0.14f)
+            val tip = Offset(c.x + r * 0.62f, c.y - r * 0.4f)
+            drawLine(Color.White.copy(alpha = 0.92f), pivot, tip, m * 0.028f, StrokeCap.Round)
+            drawCircle(Color.White.copy(alpha = 0.92f), m * 0.055f, pivot)
+            drawCircle(dark, m * 0.02f, pivot)
+            drawCircle(Color.White, m * 0.032f, tip)
         }
     }
 }

@@ -529,6 +529,7 @@ fun ModernLyricsPanel(
                                             )
                                         }
                                     }
+                                    SingerLegend(targetState.lines, track.artist)
                                     SyncedLyricsProgressHost(
                                         lines = targetState.lines,
                                         isOverallRtl = isOverallRtl,
