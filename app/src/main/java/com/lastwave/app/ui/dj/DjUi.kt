@@ -136,7 +136,7 @@ fun DjSheet(player: MusicPlayer, onDismiss: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            DjHero(ui.active, ui.request, radio = if (ui.active) ui.mode == "radio" else tab == 1)
+            DjHero(ui.active, ui.request, radio = if (ui.active) ui.mode == "radio" else tab == 1, blurb = ui.blurb)
             Row(
                 Modifier.fillMaxWidth().clip(CircleShape).background(Glass).border(1.dp, GlassLine, CircleShape).padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -227,7 +227,7 @@ fun DjSheet(player: MusicPlayer, onDismiss: () -> Unit) {
 
 /** The top of the sheet: the spinning-record cover on the cover's own gradient, with an ON AIR light when the DJ is running. */
 @Composable
-private fun DjHero(active: Boolean, request: String, radio: Boolean) {
+private fun DjHero(active: Boolean, request: String, radio: Boolean, blurb: String? = null) {
     val pulse = rememberInfiniteTransition(label = "onair")
     val dot by pulse.animateFloat(0.3f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "dot")
     Box(
@@ -254,6 +254,7 @@ private fun DjHero(active: Boolean, request: String, radio: Boolean) {
                     if (active) request else if (radio) "Pick a station" else "Starts as a mix picked for you",
                     style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
+                if (active && blurb != null) Text(blurb, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f), maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }

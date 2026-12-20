@@ -400,6 +400,17 @@ class LyricMeaning @Inject constructor(
         return line.takeIf { it.length in 20..280 }
     }
 
+    /** One or two friendly sentences about [about] (a DJ set, a year in Reverb) using only [facts]; any number it writes must be in the facts. Null if unavailable or it doesn't check out. */
+    suspend fun blurb(about: String, facts: String): String? {
+        if (!ready || !smallJobs) return null
+        val out = quick(
+            "You write a friendly teaser of one or two short sentences about $about. Use only the facts given, add no others, no emoji, no lists.",
+            fitTokens(facts, 300),
+        ) ?: return null
+        val line = out.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.replace(Regex("[*_#\"]+"), "")?.trim().orEmpty()
+        return line.takeIf { it.length in 20..240 && Regex("\\d+").findAll(it).all { m -> m.value in facts } }
+    }
+
     /** The moods that fit a song (any of [moods]), judged from its lyrics and genres. Empty when it can't tell, null when the model isn't available. */
     suspend fun tagMood(t: PlayableTrack, genres: List<String>, moods: List<String>): List<String>? {
         if (!ready || !smallJobs) return null

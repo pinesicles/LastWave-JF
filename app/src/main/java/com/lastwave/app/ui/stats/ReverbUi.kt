@@ -141,7 +141,17 @@ fun ReverbEntry(modifier: Modifier = Modifier) {
         Column {
             Text("REVERB $year", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = Color.White.copy(alpha = 0.8f))
             Text("Your year in sound", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
-            Text("Chapters, a countdown, a guessing game and a few surprises. Tap to play.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+            val context = LocalContext.current
+            // A teaser about your own year, written once by the phone model and remembered; until then (or without a model) the plain line shows.
+            val teaser by produceState<String?>(null, year) {
+                value = withContext(Dispatchers.IO) {
+                    val prefs = context.getSharedPreferences("jw_blurbs", android.content.Context.MODE_PRIVATE)
+                    val summary = runCatching { Reverb.build(context)?.summary }.getOrNull() ?: return@withContext null
+                    val key = "reverb-$year-${summary.hashCode()}"
+                    prefs.getString(key, null) ?: com.lastwave.app.data.behind.LyricMeaning.get(context).blurb("someone's year in music, Reverb", summary)?.also { prefs.edit().putString(key, it).apply() }
+                }
+            }
+            Text(teaser ?: "Chapters, a countdown, a guessing game and a few surprises. Tap to play.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
         }
     }
     if (open) ReverbStory { open = false }

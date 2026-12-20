@@ -33,6 +33,8 @@ data class DjUi(
     /** "dj" (starts as Pick for me, can be pushed in a direction) or "radio" (one chosen genre, era, mood or artist). */
     val mode: String = "dj",
     val message: String? = null,
+    /** A line about the current set, written by the phone model a moment after the set starts. */
+    val blurb: String? = null,
 )
 
 /**
@@ -195,7 +197,7 @@ class DjController @Inject constructor(
         avoid.clear(); quickSkips.clear(); picks.clear(); lastKey = null
         sinceLine = 0; gap = if (asRadio) 1 else 2; pendingNote = null; batchNo = 0; lastBatchGenres = emptyList()
         com.lastwave.app.data.taste.PlaySource.dj = true; DjDrift.reset()
-        _ui.update { it.copy(active = true, request = labelNow(), mode = if (asRadio) "radio" else "dj", planning = true, nowPick = null, thumb = 0, message = null) }
+        _ui.update { it.copy(active = true, request = labelNow(), mode = if (asRadio) "radio" else "dj", planning = true, nowPick = null, thumb = 0, message = null, blurb = null) }
         planning = true
         scope.launch(kotlinx.coroutines.Dispatchers.Default) { runCatching { engine.analyzeEnergy() } }
         scope.launch {
@@ -215,6 +217,12 @@ class DjController @Inject constructor(
             player.playQueue(firstBatch.map { it.track }, 0, sourceLabel = "DJ")
             _ui.update { it.copy(planning = false) }
             watch(player)
+            // Written after the music has started, so it never delays the set; it shows in the DJ sheet when it arrives.
+            scope.launch {
+                val facts = "Set: ${set.theme}\nSongs: " + firstBatch.take(5).joinToString("; ") { "${it.track.title} by ${it.track.artist}" }
+                val text = runCatching { com.lastwave.app.data.behind.LyricMeaning.get(context).blurb(if (asRadio) "a radio station" else "a DJ set", facts) }.getOrNull()
+                if (text != null && _ui.value.active) _ui.update { it.copy(blurb = text) }
+            }
         }
     }
 
