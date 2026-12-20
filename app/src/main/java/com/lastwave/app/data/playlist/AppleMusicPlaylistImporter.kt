@@ -114,7 +114,7 @@ class AppleMusicPlaylistImporter @Inject constructor(
                 async {
                     limiter.withPermit {
                         try {
-                            innerTube.findBestMatchOrNull(row.title, row.artist, prefetchStreams = false)?.let { match ->
+                            innerTube.findBestMatchWithHelp(row.title, row.artist)?.let { match ->
                                 GeneratedTrack(
                                     name = row.title,
                                     artist = row.artist,

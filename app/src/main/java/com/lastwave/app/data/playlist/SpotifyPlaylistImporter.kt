@@ -573,7 +573,8 @@ class SpotifyPlaylistImporter @Inject constructor(
             if (attempt > 0) delay(MATCH_RETRY_BACKOFF_MS * attempt)
             innerTube.findBestMatchOrNull(title, row.artist, prefetchStreams = false)?.let { return it }
         }
-        return null
+        // Still nothing after the retries: let the phone model try a cleaner spelling (a no-op without a model).
+        return innerTube.findBestMatchWithHelp(title, row.artist)
     }
 
     private companion object {

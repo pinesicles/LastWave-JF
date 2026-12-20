@@ -400,6 +400,32 @@ class LyricMeaning @Inject constructor(
         return line.takeIf { it.length in 20..280 }
     }
 
+    private var rematchWindowStart = 0L
+    private var rematches = 0
+
+    /**
+     * A second spelling to search for when an imported song found no match: the title and artist as YouTube Music would list them
+     * (no remaster or "from the film" tags, no extra credits, the usual transliteration). At most 40 per half hour so a big import of
+     * unusual songs can't keep the model busy. The answer must still share words with the original, so it can't swap in another song.
+     */
+    suspend fun rematch(title: String, artist: String): Pair<String, String>? {
+        if (!ready || !smallJobs) return null
+        val now = System.currentTimeMillis()
+        if (now - rematchWindowStart > 1_800_000L) { rematchWindowStart = now; rematches = 0 }
+        if (rematches++ >= 40) return null
+        val out = quick(
+            "You help find a song on YouTube Music. Rewrite the title and the main artist the way YouTube Music would list them: remove remaster, version and soundtrack tags, " +
+                "remove extra credits, keep the real name. Answer on one line as: title | artist. Add nothing else.",
+            "Title: ${fitTokens(title, 40)}\nArtist: ${fitTokens(artist, 40)}",
+            background = false,
+        ) ?: return null
+        val parts = out.lineSequence().firstOrNull().orEmpty().split('|').map { it.trim().trim('"') }
+        if (parts.size != 2 || parts.any { it.length !in 1..120 }) return null
+        fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }.toSet()
+        if (words(parts[0]).intersect(words(title)).isEmpty() || words(parts[1]).intersect(words(artist)).isEmpty()) return null
+        return (parts[0] to parts[1]).takeIf { it.first != title || it.second != artist }
+    }
+
     /** One or two friendly sentences about [about] (a DJ set, a year in Reverb) using only [facts]; any number it writes must be in the facts. Null if unavailable or it doesn't check out. */
     suspend fun blurb(about: String, facts: String): String? {
         if (!ready || !smallJobs) return null
