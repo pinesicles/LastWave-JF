@@ -1546,7 +1546,12 @@ private fun NativeTrackRow(
             .ifBlank { track.artist },
         position = position,
         isPlaying = isPlaying,
-        onClick = onClick,
+        // "Tap a song to read its lyrics" applies here too, not only in library lists.
+        onClick = {
+            if (com.lastwave.app.ui.player.JwPlayerPrefs.lyricsOnlyTap)
+                com.lastwave.app.ui.lyricsonly.JwLyricsOnly.open(com.lastwave.app.playback.PlayableTrack(track.name, track.artist, album = track.album, artworkUrl = track.artworkUrl))
+            else onClick()
+        },
         onLongClick = onLongClick,
         modifier = modifier,
         leading = {

@@ -372,6 +372,10 @@ private fun GenreTrackRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable {
+                if (com.lastwave.app.ui.player.JwPlayerPrefs.lyricsOnlyTap) {
+                    com.lastwave.app.ui.lyricsonly.JwLyricsOnly.open(com.lastwave.app.playback.PlayableTrack(track.name, track.artist, album = track.album, artworkUrl = track.artworkUrl))
+                    return@clickable
+                }
                 val queue = allTracks.map {
                     com.lastwave.app.playback.PlayableTrack(it.name, it.artist, album = it.album, artworkUrl = it.artworkUrl)
                 }
