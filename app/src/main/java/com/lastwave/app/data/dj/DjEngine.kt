@@ -183,9 +183,27 @@ class DjEngine @Inject constructor(
             if (titleMatch) return DjRequest.Song(top.title, top.artist, top.jellyfinItemIdOrNull())
             val artistMatch = hits.firstOrNull { TasteEngine.norm(it.artist).let { a -> a.isNotBlank() && (n.contains(a) || a.contains(n)) } }
             if (artistMatch != null) return DjRequest.Artist(artistMatch.artist)
-            return DjRequest.Song(top.title, top.artist, top.jellyfinItemIdOrNull())
         }
-        return DjRequest.Auto
+        // Not a name we know: it is probably a sentence ("something sad for a rainy drive"), so ask the phone model what it means.
+        runCatching { viaModel(t, genres) }.getOrNull()?.let { return it }
+        return if (top != null) DjRequest.Song(top.title, top.artist, top.jellyfinItemIdOrNull()) else DjRequest.Auto
+    }
+
+    private suspend fun viaModel(said: String, genres: List<String>): DjRequest? {
+        val line = com.lastwave.app.data.behind.LyricMeaning.get(context).djRequest(said, moods.keys.toList(), genres) ?: return null
+        val kind = line.substringBefore(':').trim()
+        val v = line.substringAfter(':', "").trim()
+        return when {
+            kind == "tops" -> DjRequest.Tops
+            kind == "new" -> DjRequest.Discover
+            kind == "throwback" -> DjRequest.BackInTime
+            kind == "mood" -> moods.keys.firstOrNull { it == v }?.let { DjRequest.Mood(it) }
+            kind == "genre" -> genres.firstOrNull { TasteEngine.norm(it) == TasteEngine.norm(v) }?.let { DjRequest.Genre(it) }
+            kind == "decade" -> Regex("(\\d{3})0s").find(v)?.let { m -> val from = (m.groupValues[1] + "0").toInt(); DjRequest.Era(from, from + 9, "the ${from}s") }
+            kind == "artist" && v.isNotBlank() -> repo.searchSongs(v, 8).firstOrNull { TasteEngine.norm(it.artist).contains(TasteEngine.norm(v)) }?.let { DjRequest.Artist(it.artist) }
+            kind == "song" && v.isNotBlank() -> repo.searchSongs(v.replace(" - ", " "), 5).firstOrNull()?.let { DjRequest.Song(it.title, it.artist, it.jellyfinItemIdOrNull()) }
+            else -> null
+        }
     }
 
     // ---- planning ------------------------------------------------------------------------------------------

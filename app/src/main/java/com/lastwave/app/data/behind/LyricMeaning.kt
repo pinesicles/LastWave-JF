@@ -430,6 +430,7 @@ class LyricMeaning @Inject constructor(
     suspend fun interpret(said: String): String? {
         if (!ready || !smallJobs) return null
         val out = quick(
+            // (spoken requests are answered right away like typed ones)
             "You turn a spoken request into one command for a music player. Commands: pause; play; next; previous; shuffle on; shuffle off; " +
                 "repeat all; repeat one; repeat off; louder; quieter; like; restart; lyrics; queue; skip category; " +
                 "play <mood, genre, decade, artist or song>; search <words>; open artist <name>; open album <name>; sleep timer <number> minutes. " +
@@ -440,10 +441,25 @@ class LyricMeaning @Inject constructor(
         return cmd.takeIf { it.isNotBlank() && it != "none" && it.length <= 60 }
     }
 
-    private suspend fun quick(system: String, ask: String): String? = withContext(Dispatchers.Default) {
+    /** What a typed DJ request means, as one line: "mood: x", "genre: x", "decade: 1990s", "artist: x", "song: title - artist", "tops", "new", "throwback" or "auto"; null if unavailable. */
+    suspend fun djRequest(said: String, moods: List<String>, genres: List<String>): String? {
+        if (!ready || !smallJobs) return null
+        val out = quick(
+            "You turn what a listener types into one instruction for a music DJ. Answer with exactly one line, in one of these forms and nothing else: " +
+                "mood: <${moods.joinToString(" | ")}>; genre: <one from this list: ${genres.take(30).joinToString(", ")}>; decade: <like 1990s>; " +
+                "artist: <name>; song: <title> - <artist>; tops (their favourites); new (something unplayed); throwback (old memories); auto (nothing fits). " +
+                "Pick the closest mood for a feeling or activity (running is energetic, studying is focus).",
+            "Request: \"${fitTokens(said, 60)}\"",
+            background = false,
+        ) ?: return null
+        return out.lineSequence().firstOrNull().orEmpty().trim().trim('"', '\'', '.', ' ').lowercase().takeIf { it.isNotBlank() && it.length <= 80 }
+    }
+
+    // A person is waiting for the answer to what they typed or said, so only the background jobs hold back when the phone is hot or on battery saver.
+    private suspend fun quick(system: String, ask: String, background: Boolean = true): String? = withContext(Dispatchers.Default) {
         // Small jobs must not replace what the lyric card shows.
         val kept = _error.value
-        generate(system, ask, background = true).also { _error.value = kept }
+        generate(system, ask, background).also { _error.value = kept }
     }
 
     /** Cuts [s] to about [budget] tokens: ASCII counts 0.3 per character, anything else 1.0 (worst case). */
