@@ -145,9 +145,11 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
     val scope = rememberCoroutineScope()
     val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
     val plays by produceState<List<MapPlay>?>(null) { value = withContext(Dispatchers.IO) { TasteHook.get(context)?.mapPlays().orEmpty() } }
-    val spots = remember(plays) {
+    // Plays made during a trip sit on its route instead of showing as loose dots.
+    val tripsNow by com.lastwave.app.data.trips.JwTrips.trips.collectAsState()
+    val spots = remember(plays, tripsNow) {
         val m = HashMap<String, Spot>()
-        plays.orEmpty().forEach { p -> m.getOrPut("${p.lat},${p.lng}") { Spot(wx(p.lng), wy(p.lat)) }.plays.add(p) }
+        plays.orEmpty().filter { p -> tripsNow.none { p.ts in (it.start - 60_000L)..(it.end + 60_000L) } }.forEach { p -> m.getOrPut("${p.lat},${p.lng}") { Spot(wx(p.lng), wy(p.lat)) }.plays.add(p) }
         m.values.toList()
     }
     val titleOf = remember(plays) { plays.orEmpty().associate { it.key to it.title } }

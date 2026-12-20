@@ -92,6 +92,38 @@ object JwTrips {
         else if (ts - still.ts > 240_000L) finish(c, still)
     }
 
+    /**
+     * Builds trips out of listening that happened before trip recording existed: located plays that follow each other
+     * (no more than 12 min apart) while the place keeps changing. Each such run (3+ plays, 1.5 km+, 5 min+) becomes a rough
+     * trip whose route joins the places the songs started. Plays already inside a saved trip are left alone, so it is safe to run twice.
+     * Returns how many trips were added.
+     */
+    @Synchronized
+    fun recoverFrom(c: Context, plays: List<Pt>): Int {
+        load(c)
+        val existing = _trips.value
+        val free = plays.sortedBy { it.ts }.filter { p -> existing.none { p.ts in (it.start - 60_000L)..(it.end + 60_000L) } }
+        val runs = mutableListOf<MutableList<Pt>>()
+        for (p in free) {
+            val r = runs.lastOrNull()
+            if (r != null && p.ts - r.last().ts <= 12 * 60_000L) r += p else runs += mutableListOf(p)
+        }
+        val found = runs.mapNotNull { r ->
+            // Songs played while parked at the start or end are not part of the drive: trim until the place changes.
+            var a = 0; var b = r.size - 1
+            while (a < b && dist(r[a], r[a + 1]) < 100.0) a++
+            while (b > a && dist(r[b], r[b - 1]) < 100.0) b--
+            val pts = r.subList(a, b + 1).toList()
+            if (pts.size < 3 || pts.last().ts - pts.first().ts < 300_000L || pts.zipWithNext { x, y -> dist(x, y) }.sum() < 1500.0) return@mapNotNull null
+            val from = placeName(c, pts.first()); val to = placeName(c, pts.last())
+            Trip(pts.first().ts, if (from != null && to != null && from != to) "$from → $to" else "", pts)
+        }
+        if (found.isEmpty()) return 0
+        _trips.value = existing + found
+        save(c)
+        return found.size
+    }
+
     /** Ends the running trip at [endAt] (default: its last point) and keeps it if it was a real journey. */
     @Synchronized
     fun finish(c: Context, endAt: Pt? = null) {

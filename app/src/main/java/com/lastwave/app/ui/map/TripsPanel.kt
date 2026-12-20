@@ -89,6 +89,21 @@ fun TripsPanel(selected: Long?, onSelect: (JwTrips.Trip?) -> Unit, modifier: Mod
                 Text("Keep music for my usual trips on the phone (Wi-Fi only)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = keep, onCheckedChange = { keep = it; com.lastwave.app.data.taste.JwPredict.setTrips(context, it) })
             }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var found by remember { mutableStateOf<String?>(null) }
+            if (sel == null) {
+                // Drives you listened through before trips were recorded: join the located plays into rough trips.
+                TextButton(onClick = {
+                    scope.launch {
+                        val n = withContext(Dispatchers.IO) {
+                            val pts = com.lastwave.app.data.taste.TasteHook.get(context)?.mapPlays().orEmpty().map { JwTrips.Pt(it.lat, it.lng, it.ts) }
+                            JwTrips.recoverFrom(context, pts)
+                        }
+                        found = if (n == 0) "No trips found in your past listening." else "Added $n trip${if (n == 1) "" else "s"} from your past listening."
+                    }
+                }) { Text("Find trips in my past listening") }
+                found?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
             if (sel != null) TripEditor(sel, trips, onBack = { onSelect(null) })
             else if (trips.isEmpty()) Text("No trips yet.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyColumn(Modifier.padding(top = 8.dp)) {
