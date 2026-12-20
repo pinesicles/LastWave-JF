@@ -1501,6 +1501,7 @@ fun SettingsScreen(
             }
                         item { DjVoiceEntry() }
                         item { TasteSettingsSection() }
+                        item { TripsSettingsSection() }
                     }
 
                     SettingsTab.APPEARANCE -> {

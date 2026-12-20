@@ -99,7 +99,7 @@ object MapSettings {
     fun credit(c: Context) = when (active(c)) { "mapbox" -> "© Mapbox © OpenStreetMap"; "maptiler" -> "© MapTiler © OpenStreetMap contributors"; else -> "© OpenStreetMap contributors" }
 }
 
-private object Tiles {
+internal object Tiles {
     private var client: OkHttpClient? = null
     private val mem = object : LinkedHashMap<String, ImageBitmap>(160, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 160
@@ -125,21 +125,21 @@ private class Tile(val x: Int, val y: Int, val url: String)
 private class Spot(val fx: Double, val fy: Double, val plays: MutableList<MapPlay> = ArrayList())
 private class Cluster(val sx: Float, val sy: Float, val plays: List<MapPlay>)
 
-private fun wx(lng: Double) = (lng + 180.0) / 360.0
-private fun wy(lat: Double): Double {
+internal fun wx(lng: Double) = (lng + 180.0) / 360.0
+internal fun wy(lat: Double): Double {
     val r = Math.toRadians(lat.coerceIn(-85.0, 85.0))
     return (1.0 - ln(tan(r) + 1.0 / cos(r)) / PI) / 2.0
 }
 
 @Composable
-fun ListenMapDialog(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String, String) -> Unit) {
+fun ListenMapDialog(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String, String) -> Unit, startOnTrips: Boolean = false) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { ListenMap(onDismiss, onOpenArtist, onOpenAlbum) }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { ListenMap(onDismiss, onOpenArtist, onOpenAlbum, startOnTrips) }
     }
 }
 
 @Composable
-private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String, String) -> Unit) {
+private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String, String) -> Unit, startOnTrips: Boolean) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -160,7 +160,7 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
     var cluster by remember { mutableStateOf<List<MapPlay>?>(null) }
     var track by remember { mutableStateOf<MapPlay?>(null) }
     val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
-    var tripsMode by remember { mutableStateOf(false) }
+    var tripsMode by remember { mutableStateOf(startOnTrips) }
     var tripId by remember { mutableStateOf<Long?>(null) }
     val trips by com.lastwave.app.data.trips.JwTrips.trips.collectAsState()
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { com.lastwave.app.data.trips.JwTrips.load(context) } }

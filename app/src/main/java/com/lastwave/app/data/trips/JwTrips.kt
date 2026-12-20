@@ -64,6 +64,7 @@ object JwTrips {
     @Synchronized fun rename(c: Context, id: Long, label: String) {
         _trips.value = _trips.value.map { if (it.id == id) Trip(id, label.trim(), it.pts) else it }; save(c)
     }
+    @Synchronized fun deleteAll(c: Context) { _trips.value = emptyList(); save(c) }
     @Synchronized fun delete(c: Context, id: Long) { _trips.value = _trips.value.filter { it.id != id }; save(c) }
 
     fun setRecording(on: Boolean) { _recording.value = on; if (!on) { anchor = null; cur = null; stillSince = null } }
