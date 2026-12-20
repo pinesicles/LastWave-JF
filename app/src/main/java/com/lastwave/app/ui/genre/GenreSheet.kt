@@ -1,6 +1,14 @@
 package com.lastwave.app.ui.genre
 
 import com.lastwave.app.ui.common.scrollIfLong
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.lastwave.app.data.dj.MoodTags
+import com.lastwave.app.data.dj.TrackEnergy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,6 +89,7 @@ class GenreViewModel @Inject constructor(
     private val repo: JellyfinRepository,
     private val connectivity: JellyConnectivity,
     private val search: SearchRepository,
+    private val energy: TrackEnergy,
     val player: MusicPlayer,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(GenreUi())
@@ -89,6 +98,25 @@ class GenreViewModel @Inject constructor(
     /** The first genre of [track] (as normalised text), or null when it has none. */
     suspend fun genreOf(track: PlayableTrack): String? =
         runCatching { taste.genresFor(track).firstOrNull() }.getOrNull()
+
+    /** Everything known about a song's character; [bpm] and [sound] come from the phone's own measurement of downloaded songs. */
+    class SongTags(val genres: List<String>, val bpm: Int?, val moods: List<String>, val sound: List<Pair<String, String>>)
+
+    suspend fun tagsOf(context: android.content.Context, track: PlayableTrack): SongTags = withContext(Dispatchers.IO) {
+        val genres = runCatching { taste.genresFor(track) }.getOrDefault(emptyList())
+        val e = energy.get(track.internalTrackId)?.takeIf { it.energy >= 0f }
+        fun level(v: Float, low: String, mid: String, high: String) = if (v < 0.34f) low else if (v < 0.67f) mid else high
+        val sound = buildList {
+            if (e != null) {
+                add("Energy" to if (energy.usable()) level(energy.rank(e.energy), "Calm for your library", "Typical for your library", "Intense for your library") else level(e.energy, "Calm", "Medium", "High"))
+                if (e.loud >= 0f) add("Loudness" to level(e.loud, "Quiet", "Medium", "Loud"))
+                if (e.busy >= 0f) add("Rhythm" to level(e.busy, "Sparse", "Moderate", "Busy"))
+                if (e.bright >= 0f) add("Tone" to level(e.bright, "Warm", "Balanced", "Bright"))
+                if (e.beat >= 0f) add("Pulse" to level(e.beat, "Loose", "Fairly steady", "Steady"))
+            }
+        }
+        SongTags(genres, e?.bpm?.takeIf { it in 40..220 }, MoodTags.get(context, track).orEmpty(), sound)
+    }
 
     private fun keyOf(t: PlayableTrack): String =
         t.jellyfinItemIdOrNull()?.let { "jf:$it" } ?: (TasteEngine.norm(t.artist) + "|" + TasteEngine.norm(t.title))
@@ -162,30 +190,81 @@ class GenreViewModel @Inject constructor(
 /** The genre as shown on Now Playing and the page: "hip hop" becomes "Hip Hop". */
 fun prettyGenre(g: String) = g.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 
-/** A small tappable genre label for Now Playing; shows nothing for songs without a genre. */
+/** The tags under the title on Now Playing: genre, tempo, and a ">" that lists everything known about the song. Nothing shows for songs with no tags. */
 @Composable
 fun GenreTag(track: PlayableTrack, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier, viewModel: GenreViewModel = hiltViewModel()) {
-    var genre by remember(track.title, track.artist) { mutableStateOf<String?>(null) }
-    var open by remember { mutableStateOf(false) }
-    LaunchedEffect(track.title, track.artist, track.internalTrackId) { genre = viewModel.genreOf(track) }
-    val g = genre ?: return
-    Surface(
-        onClick = { open = true },
-        shape = RoundedCornerShape(50),
-        color = color.copy(alpha = 0.14f),
-        contentColor = color.copy(alpha = 0.9f),
-        modifier = modifier,
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var tags by remember(track.title, track.artist) { mutableStateOf<GenreViewModel.SongTags?>(null) }
+    var genreOpen by remember { mutableStateOf<String?>(null) }
+    var details by remember { mutableStateOf(false) }
+    LaunchedEffect(track.title, track.artist, track.internalTrackId) { tags = viewModel.tagsOf(context, track) }
+    val t = tags ?: return
+    val g = t.genres.firstOrNull()
+    if (g == null && t.bpm == null) return
+    @Composable fun chip(text: String, onClick: () -> Unit) = Surface(
+        onClick = onClick, shape = RoundedCornerShape(50), color = color.copy(alpha = 0.14f), contentColor = color.copy(alpha = 0.9f),
     ) {
-        Text(
-            prettyGenre(g),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-        )
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
     }
-    if (open) GenreSheet(g, onDismiss = { open = false }, viewModel = viewModel)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (g != null) chip(prettyGenre(g)) { genreOpen = g }
+        t.bpm?.let { chip("$it BPM") { details = true } }
+        Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(50)).clickable { details = true }, contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "All tags", tint = color.copy(alpha = 0.9f))
+        }
+    }
+    genreOpen?.let { GenreSheet(it, onDismiss = { genreOpen = null }, viewModel = viewModel) }
+    if (details) SongTagsSheet(track, t, onGenre = { details = false; genreOpen = it }, onDismiss = { details = false })
+}
+
+/** Every tag a song has: its genres (tap one to browse it), tempo, moods the DJ would use it for, and how it sounds. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SongTagsSheet(track: PlayableTrack, t: GenreViewModel.SongTags, onGenre: (String) -> Unit, onDismiss: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column {
+                Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (t.genres.isNotEmpty()) {
+                Text("Genres", style = MaterialTheme.typography.labelLarge, color = muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    t.genres.forEach { g ->
+                        Surface(onClick = { onGenre(g) }, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Text(prettyGenre(g), Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        }
+                    }
+                }
+            }
+            t.bpm?.let {
+                Text("Tempo", style = MaterialTheme.typography.labelLarge, color = muted)
+                Text("$it BPM", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            }
+            if (t.moods.isNotEmpty()) {
+                Text("Moods", style = MaterialTheme.typography.labelLarge, color = muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    t.moods.forEach { m ->
+                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                            Text(m.replaceFirstChar { it.uppercase() }, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
+                    }
+                }
+            }
+            if (t.sound.isNotEmpty()) {
+                Text("How it sounds", style = MaterialTheme.typography.labelLarge, color = muted)
+                t.sound.forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(k, style = MaterialTheme.typography.bodyMedium, color = muted)
+                        Text(v, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    }
+                }
+            } else if (t.bpm == null) {
+                Text("Tempo and sound are measured on the phone for downloaded songs.", style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
