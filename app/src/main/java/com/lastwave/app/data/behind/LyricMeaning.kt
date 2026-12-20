@@ -412,6 +412,17 @@ class LyricMeaning @Inject constructor(
         return out.lowercase().split(Regex("[^a-z]+")).filter { it in moods }.distinct().take(2)
     }
 
+    /** A short playlist name that fits [songs] ("title - artist" lines), or null. Asked for by a person, so it isn't held back for heat or battery. */
+    suspend fun playlistName(songs: List<String>): String? {
+        if (!ready || !smallJobs) return null
+        val out = quick(
+            "You name playlists. Read the songs and answer with a short, catchy playlist name of two to four words that fits their mood and style. Answer with the name only, no quotes.",
+            "Songs:\n" + songs.take(15).joinToString("\n") { fitTokens(it, 24) },
+            background = false,
+        ) ?: return null
+        return out.lineSequence().firstOrNull().orEmpty().trim().trim('"', '\'', '.', ' ').takeIf { it.length in 3..40 }
+    }
+
     private val subPrefs by lazy { context.getSharedPreferences("jw_subgenre", Context.MODE_PRIVATE) }
 
     /** The remembered sub-genre of a song, or null if it hasn't been worked out. */

@@ -1456,13 +1456,30 @@ fun PlaylistDetailScreen(
             onDismissRequest = viewModel::dismissRename,
             title = { Text(stringResource(R.string.pl_rename_title)) },
             text = {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(stringResource(R.string.pl_name_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                )
+                val ctx = LocalContext.current
+                val nameScope = rememberCoroutineScope()
+                val model = remember { com.lastwave.app.data.behind.LyricMeaning.get(ctx) }
+                var thinking by remember { mutableStateOf(false) }
+                Column {
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text(stringResource(R.string.pl_name_label)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                    // The phone model reads the songs and suggests a name; shown only when it is set up and the playlist has songs.
+                    if (model.ready && model.smallJobs && playlist.tracks.isNotEmpty()) TextButton(
+                        enabled = !thinking,
+                        onClick = {
+                            thinking = true
+                            nameScope.launch {
+                                model.playlistName(playlist.tracks.map { it.name + " - " + it.artist })?.let { title = it }
+                                thinking = false
+                            }
+                        },
+                    ) { Text(if (thinking) "Thinking…" else "Suggest a name") }
+                }
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.renamePlaylist(title) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.common_save)) }
