@@ -100,7 +100,7 @@ class GenreViewModel @Inject constructor(
         runCatching { taste.genresFor(track).firstOrNull() }.getOrNull()
 
     /** Everything known about a song's character; [bpm] and [sound] come from the phone's own measurement of downloaded songs. */
-    class SongTags(val genres: List<String>, val bpm: Int?, val moods: List<String>, val sound: List<Pair<String, String>>)
+    class SongTags(val genres: List<String>, val bpm: Int?, val moods: List<String>, val sound: List<Pair<String, String>>, val sub: String? = null)
 
     suspend fun tagsOf(context: android.content.Context, track: PlayableTrack): SongTags = withContext(Dispatchers.IO) {
         val genres = runCatching { taste.genresFor(track) }.getOrDefault(emptyList())
@@ -115,9 +115,12 @@ class GenreViewModel @Inject constructor(
                 if (e.beat >= 0f) add("Pulse" to level(e.beat, "Loose", "Fairly steady", "Steady"))
             }
         }
-        SongTags(genres, e?.bpm?.takeIf { it in 40..220 }, MoodTags.get(context, track).orEmpty(), sound)
+        SongTags(genres, e?.bpm?.takeIf { it in 40..220 }, MoodTags.get(context, track).orEmpty(), sound, com.lastwave.app.data.behind.LyricMeaning.get(context).cachedSubGenre(track))
     }
 
+    suspend fun subGenreOf(context: android.content.Context, track: PlayableTrack, genres: List<String>): String? = runCatching {
+        com.lastwave.app.data.behind.LyricMeaning.get(context).subGenre(track, genres)
+    }.getOrNull()
     private fun keyOf(t: PlayableTrack): String =
         t.jellyfinItemIdOrNull()?.let { "jf:$it" } ?: (TasteEngine.norm(t.artist) + "|" + TasteEngine.norm(t.title))
 
@@ -214,14 +217,18 @@ fun GenreTag(track: PlayableTrack, color: androidx.compose.ui.graphics.Color, mo
         }
     }
     genreOpen?.let { GenreSheet(it, onDismiss = { genreOpen = null }, viewModel = viewModel) }
-    if (details) SongTagsSheet(track, t, onGenre = { details = false; genreOpen = it }, onDismiss = { details = false })
+    if (details) SongTagsSheet(track, t, viewModel, onGenre = { details = false; genreOpen = it }, onDismiss = { details = false })
 }
 
 /** Every tag a song has: its genres (tap one to browse it), tempo, moods the DJ would use it for, and how it sounds. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun SongTagsSheet(track: PlayableTrack, t: GenreViewModel.SongTags, onGenre: (String) -> Unit, onDismiss: () -> Unit) {
+private fun SongTagsSheet(track: PlayableTrack, t: GenreViewModel.SongTags, viewModel: GenreViewModel, onGenre: (String) -> Unit, onDismiss: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Worked out the first time the tags are opened, then remembered.
+    var sub by remember(track.title, track.artist) { mutableStateOf(t.sub) }
+    LaunchedEffect(track.title, track.artist) { if (sub == null) sub = viewModel.subGenreOf(context, track, t.genres) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column {
@@ -237,6 +244,10 @@ private fun SongTagsSheet(track: PlayableTrack, t: GenreViewModel.SongTags, onGe
                         }
                     }
                 }
+            }
+            sub?.let {
+                Text("Sub-genre", style = MaterialTheme.typography.labelLarge, color = muted)
+                Text(prettyGenre(it), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             }
             t.bpm?.let {
                 Text("Tempo", style = MaterialTheme.typography.labelLarge, color = muted)

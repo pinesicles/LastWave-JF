@@ -1,6 +1,7 @@
 package com.lastwave.app.data.behind
 
 import android.content.Context
+import com.lastwave.app.data.taste.PlayStats
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.lastwave.app.data.lyrics.LyricsRepository
 import com.lastwave.app.data.lyrics.LyricsResult
@@ -409,6 +410,26 @@ class LyricMeaning @Inject constructor(
             "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}\nGenres: ${genres.joinToString(", ").take(80)}\n" + if (lyrics.isBlank()) "" else "Lyrics:\n$lyrics",
         ) ?: return null
         return out.lowercase().split(Regex("[^a-z]+")).filter { it in moods }.distinct().take(2)
+    }
+
+    private val subPrefs by lazy { context.getSharedPreferences("jw_subgenre", Context.MODE_PRIVATE) }
+
+    /** The remembered sub-genre of a song, or null if it hasn't been worked out. */
+    fun cachedSubGenre(t: PlayableTrack): String? = subPrefs.getString(PlayStats.trackKeyOf(t.title, t.artist), null)?.takeIf { it.isNotBlank() }
+
+    /** A finer genre than the tags give ("shoegaze" for rock), written once by the phone model and remembered. A person opened the song's tags, so it isn't held back for heat or battery. */
+    suspend fun subGenre(t: PlayableTrack, genres: List<String>): String? {
+        cachedSubGenre(t)?.let { return it }
+        if (!ready || !smallJobs) return null
+        val out = quick(
+            "You name the most specific music sub-genre of a song, like shoegaze, trap soul, synthwave or math rock. Answer with one to three lowercase words and nothing else.",
+            "Song: \"${fitTokens(t.title, 30)}\" by ${fitTokens(t.artist, 30)}\nGenres: ${genres.joinToString(", ").take(80)}",
+            background = false,
+        ) ?: return null
+        val sub = out.lineSequence().firstOrNull().orEmpty().trim().trim('"', '\'', '.', ' ').lowercase()
+            .takeIf { it.length in 3..30 && it.all { c -> c.isLetter() || c == ' ' || c == '-' || c == '&' } && it !in genres } ?: return null
+        subPrefs.edit().putString(PlayStats.trackKeyOf(t.title, t.artist), sub).apply()
+        return sub
     }
 
     private var genreGuesses = 0

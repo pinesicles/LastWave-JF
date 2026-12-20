@@ -57,6 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -374,6 +377,8 @@ fun DjStrip(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = Modifi
     val dj = remember { DjController.get(context) }
     val ui by dj.ui.collectAsStateWithLifecycle()
     if (!ui.active) return
+    var why by remember { mutableStateOf(false) }
+    ui.nowPick?.takeIf { why }?.let { DjWhyDialog(it) { why = false } }
     Row(
         modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(com.lastwave.app.ui.theme.liquidGlassContainerColor(Color.Black.copy(alpha = 0.30f))).liquidGlassChrome(RoundedCornerShape(22.dp), com.lastwave.app.ui.theme.LocalLiquidGlass.current, com.lastwave.app.ui.theme.LiquidGlassPreset.PlayerControls).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -385,9 +390,41 @@ fun DjStrip(player: MusicPlayer, onOpen: () -> Unit, modifier: Modifier = Modifi
             Modifier.weight(1f).clickable { onOpen() },
             color = Color.White.copy(alpha = 0.92f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        if (ui.nowPick != null) IconButton(onClick = { why = true }) { Icon(Icons.Outlined.Info, "Why this song", tint = Color.White.copy(alpha = 0.9f)) }
         ThumbButtons(ui.thumb, { dj.thumb(it) }, tint = Color.White.copy(alpha = 0.9f))
         IconButton(onClick = { dj.skipCategory(player) }) { Icon(Icons.Filled.SkipNext, "Skip category", tint = Color.White.copy(alpha = 0.9f)) }
     }
+}
+
+/** Why the DJ chose this song: the category it came from, how it was found, and what a thumb on it teaches. */
+@Composable
+private fun DjWhyDialog(pick: com.lastwave.app.data.dj.DjPick, onDismiss: () -> Unit) {
+    val tag = pick.tag
+    val how = when {
+        tag.startsWith("mood:") -> "It fits the ${tag.removePrefix("mood:")} mood: judged from its genres, how it sounds (energy and tempo, measured on your phone for downloads), its mood tag, and what you've taught the DJ."
+        tag.startsWith("genre:") -> "It's in ${tag.removePrefix("genre:")}, a genre you listen to."
+        tag.startsWith("era:") -> "It's from the era you asked for, leaning on genres you play now."
+        tag == "explore" -> "You haven't played it yet. The DJ mixes in new songs near what you like."
+        tag == "memory" -> "You played it around this time of year or day in the past."
+        tag == "tops" || tag == "favourites" -> "It's one of your most played or favourite songs."
+        tag == "seed" -> "You asked for it."
+        tag == "similar" || tag.startsWith("artist:") -> "It's by or close to the artist you asked for."
+        else -> "The DJ chose it for you."
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(pick.track.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Picked as: " + pick.why.replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold)
+                Text(how)
+                if (pick.genres.isNotEmpty()) Text("Genres: " + pick.genres.joinToString(", ") { com.lastwave.app.ui.genre.prettyGenre(it) })
+                val learns = pick.entities.map { it.substringAfter(':') }.distinct()
+                if (learns.isNotEmpty()) Text("A thumb on it teaches the DJ about: " + learns.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 /** Opens the DJ request sheet when [show] is true; used by the Playlists card and the home tile. */
