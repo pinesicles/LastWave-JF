@@ -359,6 +359,7 @@ class PlayerViewModel @Inject constructor(
     private val localMusicLibrary: com.lastwave.app.data.localmusic.LocalMusicLibrary,
     private val localOfflineRepository: com.lastwave.app.data.localmusic.LocalOfflineRepository,
     private val connect: com.lastwave.app.data.connect.JellyConnect,
+    private val singers: com.lastwave.app.data.lyrics.LyricSingers,
 ) : ViewModel() {
     val navEvents = navigator.events
     val state = player.state
@@ -847,6 +848,14 @@ class PlayerViewModel @Inject constructor(
                     source = result.source,
                     trackKey = resolvedTrack?.let(::lyricsTrackKey),
                 )
+                // Multi-artist songs: once the Genius labels are in, the same lines come back tinted by singer.
+                if (resolvedTrack != null && result.isSynced && !result.isInstrumental && JwPlayerPrefs.singerColours) {
+                    val key = lyricsTrackKey(resolvedTrack)
+                    viewModelScope.launch {
+                        val painted = singers.paint(lines, resolvedTrack.title, resolvedTrack.artist) ?: return@launch
+                        _lyricsState.update { s -> if (s is LyricsUiState.Success && s.trackKey == key && s.lines === lines) s.copy(lines = painted) else s }
+                    }
+                }
             }
             is LyricsResult.Empty -> {
                 _lyricsState.value = LyricsUiState.Empty

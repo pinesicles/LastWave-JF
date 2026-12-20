@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.player.oldlyrics
 
+import com.lastwave.app.ui.player.SingerTint
 import com.lastwave.app.ui.player.LyricsStage
 import com.lastwave.app.ui.player.LyricIntro
 import com.lastwave.app.ui.player.LyricInterlude
@@ -271,26 +272,28 @@ internal fun ModernSyncedLyricsList(
                         ?: if (displayMode == LyricsDisplayMode.Romanized) {
                             sourceLines.getOrNull(item.subLineIndex)?.transliteration
                         } else null
-                    LyricGroupRow(
-                        group = item,
-                        index = index,
-                        isStaged = stage.isStaged,
-                        isOverallRtl = isOverallRtl,
-                        activeState = activeState,
-                        focus = focusValue,
-                        trail = trailValue,
-                        browsing = isDraggedState,
-                        currentPositionMs = currentPositionMs,
-                        normalStyle = normalStyle,
-                        accompanimentStyle = accompanimentStyle,
-                        subLine = subLine,
-                        subLineStyle = subLineStyle,
-                        subReveal = subReveal,
-                        onSeek = onSeek,
-                        onLongClick = onLongClickLine?.let { callback -> { callback(item.subLineIndex) } },
-                        lyricsStyle = lyricsStyle,
-                        themeSpec = themeSpec,
-                    )
+                    SingerTint(sourceLines.getOrNull(item.subLineIndex)?.singer ?: 0) {
+                        LyricGroupRow(
+                            group = item,
+                            index = index,
+                            isStaged = stage.isStaged,
+                            isOverallRtl = isOverallRtl,
+                            activeState = activeState,
+                            focus = focusValue,
+                            trail = trailValue,
+                            browsing = isDraggedState,
+                            currentPositionMs = currentPositionMs,
+                            normalStyle = normalStyle,
+                            accompanimentStyle = accompanimentStyle,
+                            subLine = subLine,
+                            subLineStyle = subLineStyle,
+                            subReveal = subReveal,
+                            onSeek = onSeek,
+                            onLongClick = onLongClickLine?.let { callback -> { callback(item.subLineIndex) } },
+                            lyricsStyle = lyricsStyle,
+                            themeSpec = themeSpec,
+                        )
+                    }
                 }
             }
         }

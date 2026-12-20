@@ -246,30 +246,32 @@ internal fun ModernSyncedLyricsList(
                     val overlapEndMs = if (lyricsStyle == LyricsStyle.WAVE) {
                         minOf(item.endMs, waveEnds.filterNotNull().maxOrNull() ?: item.endMs)
                     } else item.endMs
-                    LyricGroupRow(
-                        group = item,
-                        waveEndMs = waveEnds,
-                        overlapEndMs = overlapEndMs,
-                        overlapsNext = item.endKnown && items.getOrNull(index + 1)?.let { it.startMs < overlapEndMs } == true,
-                        index = index,
-                        isStaged = stage.isStaged,
-                        isOverallRtl = isOverallRtl,
-                        activeState = activeState,
-                        focus = focusValue,
-                        blurCache = blurCache,
-                        browsing = isDraggedState,
-                        waveBrowsingReveal = waveBrowsingReveal,
-                        currentPositionMs = currentPositionMs,
-                        normalStyle = normalStyle,
-                        accompanimentStyle = accompanimentStyle,
-                        subLine = subLine,
-                        subLineStyle = subLineStyle,
-                        subReveal = subReveal,
-                        onSeek = seek,
-                        onLongClick = onLongClickLine?.let { callback -> { callback(item.subLineIndex) } },
-                        lyricsStyle = lyricsStyle,
-                        themeSpec = themeSpec,
-                    )
+                    SingerTint(sourceLines.getOrNull(item.subLineIndex)?.singer ?: 0) {
+                        LyricGroupRow(
+                            group = item,
+                            waveEndMs = waveEnds,
+                            overlapEndMs = overlapEndMs,
+                            overlapsNext = item.endKnown && items.getOrNull(index + 1)?.let { it.startMs < overlapEndMs } == true,
+                            index = index,
+                            isStaged = stage.isStaged,
+                            isOverallRtl = isOverallRtl,
+                            activeState = activeState,
+                            focus = focusValue,
+                            blurCache = blurCache,
+                            browsing = isDraggedState,
+                            waveBrowsingReveal = waveBrowsingReveal,
+                            currentPositionMs = currentPositionMs,
+                            normalStyle = normalStyle,
+                            accompanimentStyle = accompanimentStyle,
+                            subLine = subLine,
+                            subLineStyle = subLineStyle,
+                            subReveal = subReveal,
+                            onSeek = seek,
+                            onLongClick = onLongClickLine?.let { callback -> { callback(item.subLineIndex) } },
+                            lyricsStyle = lyricsStyle,
+                            themeSpec = themeSpec,
+                        )
+                    }
                 }
             }
         }

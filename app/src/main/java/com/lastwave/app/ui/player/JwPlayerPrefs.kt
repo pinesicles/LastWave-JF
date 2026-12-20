@@ -26,6 +26,8 @@ object JwPlayerPrefs {
     var askDownloadQuality by mutableStateOf(false); private set
     /** Tapping a library song opens its lyrics instead of playing it. */
     var lyricsOnlyTap by mutableStateOf(false); private set
+    /** Lyric lines tinted by singer on songs with more than one artist. */
+    var singerColours by mutableStateOf(true); private set
     /** A flag button in the Now Playing header to mark the song for review (wrong cover, audio problem...). */
     var reviewButton by mutableStateOf(true); private set
 
@@ -43,6 +45,7 @@ object JwPlayerPrefs {
         djBar = p.getString("dj_bar", "top") ?: "top"
         voiceButton = p.getBoolean("voice_button", true)
         lyricsOnlyTap = p.getBoolean("lyrics_only_tap", false)
+        singerColours = p.getBoolean("singer_colours", true)
         askDownloadQuality = p.getBoolean("ask_dl_quality", false)
         reviewButton = p.getBoolean("review_button", true)
         cleanView = p.getBoolean("clean_view", false)
@@ -54,6 +57,7 @@ object JwPlayerPrefs {
     fun saveGlassStatusBar(v: Boolean) { glassStatusBar = v; prefs?.edit()?.putBoolean("glass_status_bar", v)?.apply() }
     fun saveVoiceButton(v: Boolean) { voiceButton = v; prefs?.edit()?.putBoolean("voice_button", v)?.apply() }
     fun saveAskDownloadQuality(v: Boolean) { askDownloadQuality = v; prefs?.edit()?.putBoolean("ask_dl_quality", v)?.apply() }
+    fun saveSingerColours(v: Boolean) { singerColours = v; prefs?.edit()?.putBoolean("singer_colours", v)?.apply() }
     fun saveLyricsOnlyTap(v: Boolean) { lyricsOnlyTap = v; prefs?.edit()?.putBoolean("lyrics_only_tap", v)?.apply() }
     fun saveReviewButton(v: Boolean) { reviewButton = v; prefs?.edit()?.putBoolean("review_button", v)?.apply() }
     fun saveCleanView(v: Boolean) { cleanView = v; prefs?.edit()?.putBoolean("clean_view", v)?.apply() }

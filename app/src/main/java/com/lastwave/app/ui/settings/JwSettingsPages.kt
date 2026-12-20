@@ -263,6 +263,7 @@ private fun PlayerLookPage() {
                 SwitchRow("Voice control mic", "A glass mic on the now playing bar (or above the menu bar): say pause, next, like, lyrics, search, play something chill", p.voiceButton) { p.saveVoiceButton(it) }
                 SwitchRow("Review flag button", "A flag in the header to mark a song with a wrong cover, audio problem or wrong tags, to look at later (also in every song's menu)", p.reviewButton) { p.saveReviewButton(it) }
                 com.lastwave.app.ui.voice.OfflineSpeechRow()
+                SwitchRow("Colour lyrics by singer", "On songs with more than one artist, each singer's lines get their own colour (needs the Genius page once; saved after that). First artist is blue, then pink, green, yellow.", p.singerColours) { p.saveSingerColours(it) }
                 SwitchRow("Tap a song to read its lyrics", "Library songs open full-screen lyrics instead of playing (works offline for downloads). Long-press > View lyrics works either way", p.lyricsOnlyTap) { p.saveLyricsOnlyTap(it) }
             }
         }

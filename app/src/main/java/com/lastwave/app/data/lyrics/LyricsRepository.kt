@@ -75,6 +75,8 @@ data class LyricLine(
     val transliteration: String? = null,
     val transliterationSyllables: List<LyricSyllable> = emptyList(),
     val role: VocalRole = VocalRole.LEAD_LEFT,
+    /** Who sings it on a multi-artist song: the artist's place in the track's artist list + 1; 0 = shared or unknown (see LyricSingers). */
+    val singer: Int = 0,
 ) {
     val hasSyllables: Boolean get() = syllables.isNotEmpty()
     val isRtl: Boolean get() = isRtlText(text) || syllables.any { isRtlText(it.text) }
