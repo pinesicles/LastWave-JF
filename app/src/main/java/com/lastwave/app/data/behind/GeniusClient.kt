@@ -66,6 +66,21 @@ class GeniusClient @Inject constructor(
         }
     }
 
+    /** The artist's Genius description (plain text), found through a search for their name. Null without a token or a confident match. */
+    suspend fun artistBio(name: String): String? = withContext(Dispatchers.IO) {
+        if (token() == null) return@withContext null
+        val want = TasteEngine.norm(name)
+        val hits = get("/search", "q" to name)?.optJSONArray("hits") ?: return@withContext null
+        for (i in 0 until hits.length()) {
+            val a = hits.getJSONObject(i).optJSONObject("result")?.optJSONObject("primary_artist") ?: continue
+            if (TasteEngine.norm(a.optString("name")) != want) continue
+            val text = get("/artists/${a.optLong("id")}", "text_format" to "plain")?.optJSONObject("artist")
+                ?.optJSONObject("description")?.optString("plain")?.trim()
+            return@withContext text?.takeIf { it.length > 60 }
+        }
+        null
+    }
+
     /** Finds the song on Genius and reads its page. Null when there's no token or no confident match. */
     suspend fun lookup(title: String, artist: String): GeniusInfo? = withContext(Dispatchers.IO) {
         if (token() == null) return@withContext null

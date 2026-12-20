@@ -289,17 +289,18 @@ class BehindRepository @Inject constructor(
     }
 
     /**
-     * A short biography of [artist] from Wikipedia (the intro, a few sentences), saved on the phone after the first lookup.
-     * Only a page whose title is the artist's name and whose description sounds musical is accepted, so a namesake can't win.
+     * A short biography of [artist], saved on the phone after the first lookup. Tries [appBio] first (the artist page's own bio),
+     * then Wikipedia, then the artist's Genius description. For Wikipedia only a page whose title is the artist's name and whose description sounds musical is accepted, so a namesake can't win.
      * Null when offline with nothing saved or nothing matched.
      */
-    suspend fun artistBio(artist: String): String? = withContext(Dispatchers.IO) {
+    suspend fun artistBio(artist: String, appBio: suspend () -> String? = { null }): String? = withContext(Dispatchers.IO) {
         val name = com.lastwave.app.data.taste.PlayStats.mainArtist(artist).trim()
         if (name.isEmpty()) return@withContext null
         val f = File(dir, "artist-" + MessageDigest.getInstance("MD5").digest(name.lowercase().toByteArray()).joinToString("") { "%02x".format(it) } + ".txt")
         if (f.exists()) return@withContext f.readText().ifBlank { null }
         if (!connectivity.online.value) return@withContext null
-        runCatching {
+        runCatching { appBio()?.trim()?.takeIf { it.length > 60 } }.getOrNull()?.let { f.writeText(it); return@withContext it }
+        (runCatching {
             val search = "https://en.wikipedia.org/w/rest.php/v1/search/page".toHttpUrl().newBuilder()
                 .addQueryParameter("q", "$name musician band singer").addQueryParameter("limit", "5").build().toString()
             val pages = JSONObject(getText(search) ?: return@runCatching null).optJSONArray("pages") ?: return@runCatching null
@@ -313,7 +314,7 @@ class BehindRepository @Inject constructor(
                 if (text.length > 60) return@runCatching text
             }
             null
-        }.getOrNull()?.also { f.writeText(it) }
+        }.getOrNull() ?: runCatching { genius.artistBio(name) }.getOrNull())?.also { f.writeText(it) }
     }
 
     private fun getText(url: String): String? {

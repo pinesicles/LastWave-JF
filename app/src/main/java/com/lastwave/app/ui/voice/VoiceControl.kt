@@ -33,6 +33,7 @@ class VoiceControl @Inject constructor(
     private val nav: JellyNavigator,
     private val routes: AppRouteNavigator,
     private val likes: com.lastwave.app.data.playlist.TrackLikeController,
+    private val artists: com.lastwave.app.data.repository.ArtistRepository,
 ) {
     private val _ui = MutableSharedFlow<VoiceUi>(extraBufferCapacity = 4)
     val ui: SharedFlow<VoiceUi> = _ui
@@ -221,7 +222,7 @@ class VoiceControl @Inject constructor(
         if (q.value == "who" && !credits && !bio) return null // "who sings this" is answered above
         if (bio) {
             val a = t?.artist ?: return "Nothing is playing"
-            val text = runCatching { com.lastwave.app.data.behind.BehindRepository.get(context).artistBio(a) }.getOrNull()
+            val text = runCatching { com.lastwave.app.data.behind.BehindRepository.get(context).artistBio(a) { kotlinx.coroutines.withTimeoutOrNull(10_000L) { artists.getArtistDetails(a).bio } } }.getOrNull()
                 ?: return "I couldn't find anything on ${com.lastwave.app.data.taste.PlayStats.mainArtist(a)}"
             return aloud(dj, cut(text, 520))
         }
