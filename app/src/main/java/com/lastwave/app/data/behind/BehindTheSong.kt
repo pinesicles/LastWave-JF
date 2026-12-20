@@ -288,6 +288,34 @@ class BehindRepository @Inject constructor(
         return Story(text, "Last.fm", null)
     }
 
+    /**
+     * A short biography of [artist] from Wikipedia (the intro, a few sentences), saved on the phone after the first lookup.
+     * Only a page whose title is the artist's name and whose description sounds musical is accepted, so a namesake can't win.
+     * Null when offline with nothing saved or nothing matched.
+     */
+    suspend fun artistBio(artist: String): String? = withContext(Dispatchers.IO) {
+        val name = com.lastwave.app.data.taste.PlayStats.mainArtist(artist).trim()
+        if (name.isEmpty()) return@withContext null
+        val f = File(dir, "artist-" + MessageDigest.getInstance("MD5").digest(name.lowercase().toByteArray()).joinToString("") { "%02x".format(it) } + ".txt")
+        if (f.exists()) return@withContext f.readText().ifBlank { null }
+        if (!connectivity.online.value) return@withContext null
+        runCatching {
+            val search = "https://en.wikipedia.org/w/rest.php/v1/search/page".toHttpUrl().newBuilder()
+                .addQueryParameter("q", "$name musician band singer").addQueryParameter("limit", "5").build().toString()
+            val pages = JSONObject(getText(search) ?: return@runCatching null).optJSONArray("pages") ?: return@runCatching null
+            val want = TasteEngine.norm(name)
+            for (i in 0 until pages.length()) {
+                val p = pages.getJSONObject(i)
+                if (TasteEngine.norm(p.optString("title").replace(Regex("\\s*\\(.*?\\)"), "")) != want) continue
+                if (!Regex("singer|band|rapper|musician|duo|group|composer|dj|producer|songwriter|vocalist", RegexOption.IGNORE_CASE).containsMatchIn(p.optString("description"))) continue
+                val sum = JSONObject(getText("https://en.wikipedia.org/api/rest_v1/page/summary/" + java.net.URLEncoder.encode(p.optString("key"), "UTF-8").replace("+", "%20")) ?: continue)
+                val text = sum.optString("extract").trim()
+                if (text.length > 60) return@runCatching text
+            }
+            null
+        }.getOrNull()?.also { f.writeText(it) }
+    }
+
     private fun getText(url: String): String? {
         val req = Request.Builder().url(url).header("User-Agent", UA).get().build()
         return http.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }

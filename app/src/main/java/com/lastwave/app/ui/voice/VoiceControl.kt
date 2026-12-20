@@ -215,9 +215,16 @@ class VoiceControl @Inject constructor(
         val year = has("^(when|what year)\\b.*\\b(out|released?|made|came|year)\\b|^what year|release date")
         val genre = has("^what (genre|kind of music|style)")
         val role = Regex("\\b(wrote|written|writer|writers|composed|composer|produced|producer|mixed|engineered|engineer|mastered|arranged|played|plays|performed|performer|sang|vocals)\\b").find(n)?.value
+        val bio = has("^(tell me about|who is|who's|read me|what do you know about) (the |this )?(artist|singer|band)( bio)?$|^(artist|band) bio$|^about the (artist|band)$")
         val credits = role != null || has("^who (made|worked on|is behind|was behind|did)\\b|credits|people behind")
-        if (!(next || story || album || year || genre || credits)) return null
-        if (q.value == "who" && !credits) return null // "who sings this" is answered above
+        if (!(bio || next || story || album || year || genre || credits)) return null
+        if (q.value == "who" && !credits && !bio) return null // "who sings this" is answered above
+        if (bio) {
+            val a = t?.artist ?: return "Nothing is playing"
+            val text = runCatching { com.lastwave.app.data.behind.BehindRepository.get(context).artistBio(a) }.getOrNull()
+                ?: return "I couldn't find anything on ${com.lastwave.app.data.taste.PlayStats.mainArtist(a)}"
+            return aloud(dj, cut(text, 520))
+        }
         if (next) {
             val s = player.state.value
             val n1 = s.queue.getOrNull(s.currentIndex + 1) ?: return "Nothing is queued next"
