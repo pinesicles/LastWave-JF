@@ -76,6 +76,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                 runCatching { trackDownloadManager.get().restoreDownloadsAfterReinstall() }
             }
         }
+        com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -88,6 +89,30 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
         super.attachBaseContext(AppLocaleManager.wrap(newBase))
     }
 
+    // Discard corrupted Compose/SavedState bundles (e.g. across app upgrade or icon-alias swap).
+    private fun sanitizeSavedState(bundle: Bundle?): Bundle? {
+        bundle ?: return null
+        return try {
+            unparcelRecursively(bundle)
+            bundle
+        } catch (error: Throwable) {
+            android.util.Log.w(STARTUP_TAG, "Discarding incompatible savedInstanceState", error)
+            null
+        }
+    }
+
+    private fun unparcelRecursively(bundle: Bundle) {
+        bundle.classLoader = classLoader
+        @Suppress("DEPRECATION")
+        for (key in bundle.keySet()) {
+            val value = bundle.get(key)
+            if (value is Bundle) unparcelRecursively(value)
+            else if (value is ArrayList<*>) {
+                value.forEach { if (it is Bundle) unparcelRecursively(it) }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         StartupTrail.mark("activity.onCreate.start")
         setTheme(launchIcon.splashThemeRes)
@@ -95,7 +120,8 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
         val splashScreen = runCatching { installSplashScreen() }
             .onFailure { android.util.Log.e(STARTUP_TAG, "Splash compatibility layer unavailable", it) }
             .getOrNull()
-        super.onCreate(savedInstanceState)
+        val restoredState = sanitizeSavedState(savedInstanceState)
+        super.onCreate(restoredState)
         AppIconManager.updateSplashTheme(this, launchIcon)
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         runCatching { com.lastwave.app.ui.voice.WakeWordService.start(this) }
@@ -129,7 +155,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
             handlePlaybackIntent(intent)
             handleNavigationIntent(intent)
         }
-        if (savedInstanceState == null) {
+        if (restoredState == null) {
             runCatching {
                 splashScreen?.setOnExitAnimationListener { provider ->
                     launchSplash = provider
@@ -150,24 +176,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                 ),
             )
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            runCatching {
-                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    display
-                } else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                val modes = currentDisplay?.supportedModes
-                val maxRefreshMode = modes?.maxByOrNull { it.refreshRate }
-                if (maxRefreshMode != null && maxRefreshMode.refreshRate > 60f) {
-                    val params = window.attributes
-                    params.preferredDisplayModeId = maxRefreshMode.modeId
-                    window.attributes = params
-                }
-            }
-        }
-        if (savedInstanceState == null) {
+        if (restoredState == null) {
             val needsNotificationPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
@@ -425,13 +434,17 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
         if (hasPromptedAudioThisSession) return
         hasPromptedAudioThisSession = true
 
-        if (com.lastwave.app.data.download.TrackDownloadManager.isDownloadsScanned(this)) return
+        if (com.lastwave.app.data.download.TrackDownloadManager.isDownloadsScanned(this)) {
+            com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
+            return
+        }
 
         val requiredPermission = com.lastwave.app.data.download.TrackDownloadManager.getRequiredAudioPermission()
         if (checkSelfPermission(requiredPermission) == PackageManager.PERMISSION_GRANTED) {
             lifecycleScope.launch(Dispatchers.IO) {
                 runCatching { trackDownloadManager.get().restoreDownloadsAfterReinstall() }
             }
+            com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
             return
         }
 
@@ -439,6 +452,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
             audioPermissionLauncher.launch(requiredPermission)
         }.onFailure {
             android.util.Log.w(STARTUP_TAG, "Audio permission request skipped", it)
+            com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
         }
     }
 

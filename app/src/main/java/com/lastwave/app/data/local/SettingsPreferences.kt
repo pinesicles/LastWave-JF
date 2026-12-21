@@ -220,6 +220,8 @@ data class MiscSettings(
      *  font (see ui/theme/Type.kt); off: the device's own system font.
      *  Defaults on so the app ships with its own identity out of the box. */
     val useCustomFont: Boolean = true,
+    /** Selected typeface from [AppFont]; defaults to [AppFont.GOOGLE_SANS_FLEX]. */
+    val appFont: AppFont = AppFont.GOOGLE_SANS_FLEX,
     /** "Use Bold Font": on draws every piece of text, lyrics included, in a heavier weight. */
     val useBoldFont: Boolean = false,
     /** Scrolling a tab shrinks the nav bar to an icon pill with the mini player docked beside it. Off keeps the classic bar. */
@@ -383,6 +385,7 @@ data class MiscSettings(
      *  tears down the playback service. When false, playback keeps running in
      *  the background after the task is removed. */
     val stopPlaybackOnTaskRemoved: Boolean = false,
+    val pauseOnZeroVolume: Boolean = false,
     val persistentShuffle: Boolean = false,
     val suppressYouTubeLoginPrompt: Boolean = false,
     val hasDismissedJoinSupportPrompt: Boolean = false,
@@ -542,6 +545,7 @@ class SettingsPreferences @Inject constructor(
     private object Keys {
         val DYNAMIC_NOW_PLAYING = booleanPreferencesKey("lw_dynamic_now_playing")
         val USE_CUSTOM_FONT = booleanPreferencesKey("lw_use_custom_font")
+        val APP_FONT = stringPreferencesKey("lw_app_font")
         val USE_BOLD_FONT = booleanPreferencesKey("lw_use_bold_font")
         val COLLAPSING_NAV_BAR = booleanPreferencesKey("lw_collapsing_nav_bar")
         val PREFER_LOSSLESS_STREAMING = booleanPreferencesKey("lw_prefer_lossless_streaming")
@@ -630,6 +634,7 @@ class SettingsPreferences @Inject constructor(
         val PODCASTS_ENABLED = booleanPreferencesKey("lw_podcasts_enabled")
         val WATCH_SYNCED_PLAYLIST_IDS = stringSetPreferencesKey("lw_watch_synced_playlist_ids")
         val STOP_PLAYBACK_ON_TASK_REMOVED = booleanPreferencesKey("lw_stop_playback_on_task_removed")
+        val PAUSE_ON_ZERO_VOLUME = booleanPreferencesKey("lw_pause_on_zero_volume")
         val PERSISTENT_SHUFFLE = booleanPreferencesKey("persistent_shuffle")
         val SUPPRESS_YOUTUBE_LOGIN_PROMPT = booleanPreferencesKey("lw_suppress_youtube_login_prompt")
         val HAS_DISMISSED_JOIN_SUPPORT_PROMPT = booleanPreferencesKey("lw_has_dismissed_join_support_prompt")
@@ -673,9 +678,13 @@ class SettingsPreferences @Inject constructor(
             }
             val primaryAddon = resolvedAddons.firstOrNull { it.enabled } ?: resolvedAddons.firstOrNull()
 
+            val resolvedUseCustomFont = p.readSafely(Keys.USE_CUSTOM_FONT) ?: true
+            val resolvedAppFont = AppFont.fromId(p.readSafely(Keys.APP_FONT), resolvedUseCustomFont)
+
             MiscSettings(
                 dynamicNowPlayingEnabled = p.readSafely(Keys.DYNAMIC_NOW_PLAYING) ?: false,
-                useCustomFont = p.readSafely(Keys.USE_CUSTOM_FONT) ?: true,
+                useCustomFont = resolvedAppFont != AppFont.SYSTEM,
+                appFont = resolvedAppFont,
                 useBoldFont = p.readSafely(Keys.USE_BOLD_FONT) ?: false,
                 collapsingNavBar = p.readSafely(Keys.COLLAPSING_NAV_BAR) ?: true,
                 preferLosslessStreaming = p.readSafely(Keys.PREFER_LOSSLESS_STREAMING) ?: true,
@@ -768,6 +777,7 @@ class SettingsPreferences @Inject constructor(
                 canvasOverCellular = p.readSafely(Keys.CANVAS_OVER_CELLULAR) ?: true,
                 podcastsEnabled = p.readSafely(Keys.PODCASTS_ENABLED) ?: true,
                 stopPlaybackOnTaskRemoved = p.readSafely(Keys.STOP_PLAYBACK_ON_TASK_REMOVED) ?: false,
+                pauseOnZeroVolume = p.readSafely(Keys.PAUSE_ON_ZERO_VOLUME) ?: false,
                 persistentShuffle = p.readSafely(Keys.PERSISTENT_SHUFFLE) ?: false,
                 suppressYouTubeLoginPrompt = p.readSafely(Keys.SUPPRESS_YOUTUBE_LOGIN_PROMPT) ?: false,
                 hasDismissedJoinSupportPrompt = p.readSafely(Keys.HAS_DISMISSED_JOIN_SUPPORT_PROMPT) ?: false,
@@ -1003,7 +1013,17 @@ class SettingsPreferences @Inject constructor(
     }
 
     suspend fun setUseCustomFont(enabled: Boolean) {
-        dataStore.edit { it[Keys.USE_CUSTOM_FONT] = enabled }
+        dataStore.edit {
+            it[Keys.USE_CUSTOM_FONT] = enabled
+            it[Keys.APP_FONT] = (if (enabled) AppFont.GOOGLE_SANS_FLEX else AppFont.SYSTEM).id
+        }
+    }
+
+    suspend fun setAppFont(font: AppFont) {
+        dataStore.edit {
+            it[Keys.APP_FONT] = font.id
+            it[Keys.USE_CUSTOM_FONT] = font != AppFont.SYSTEM
+        }
     }
 
     suspend fun setUseBoldFont(enabled: Boolean) {
@@ -1050,6 +1070,10 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setStopPlaybackOnTaskRemoved(enabled: Boolean) {
         dataStore.edit { it[Keys.STOP_PLAYBACK_ON_TASK_REMOVED] = enabled }
+    }
+
+    suspend fun setPauseOnZeroVolume(enabled: Boolean) {
+        dataStore.edit { it[Keys.PAUSE_ON_ZERO_VOLUME] = enabled }
     }
 
     suspend fun setPersistentShuffle(enabled: Boolean) {

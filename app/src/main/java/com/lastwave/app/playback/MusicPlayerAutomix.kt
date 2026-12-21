@@ -90,7 +90,6 @@ import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.plugin.ModuleDrmFactory
 import com.lastwave.app.data.plugin.SegmentedDashBridge
 import com.lastwave.app.data.plugin.stableCacheKey
-import com.lastwave.app.data.recommend.RecommendationRepository
 import com.lastwave.app.data.ytmusic.YtMusicAuthManager
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.playback.resolve.PlaybackStartupLog
@@ -154,7 +153,7 @@ import kotlin.random.Random
      */
     @MainThread
 internal fun MusicPlayer.cancelCrossfade(endAutoMix: Boolean = true) {
-        pauseFadeAnimator?.end()
+        pauseFade?.end()
         if (endAutoMix) {
             autoMixCoordinator.get().endTransition()
         } else if (autoMixCoordinator.get().isBlending) {
@@ -162,6 +161,9 @@ internal fun MusicPlayer.cancelCrossfade(endAutoMix: Boolean = true) {
             // do not stop its outgoingPlayer or snap incoming volume mid-blend.
             return
         }
+        val fadeToCancel = hotSwapFade
+        hotSwapFade = null
+        fadeToCancel?.cancel()
         crossfadeStandbyArmed = false
         crossfadeStandbyPreparing = false
         lastCrossfadeLogKey = null
@@ -187,7 +189,7 @@ internal fun MusicPlayer.cancelCrossfade(endAutoMix: Boolean = true) {
      */
 internal fun MusicPlayer.currentStandby(): ExoPlayer? =
         if (player === secondaryPlayer) {
-            playerDelegate.value.takeIf { playerDelegate.isInitialized() }
+            if (playerDelegate.isInitialized()) playerDelegate.value else null
         } else {
             secondaryPlayer
         }
@@ -255,7 +257,7 @@ internal fun MusicPlayer.logCrossfadeDecision(key: String, detail: String) {
 
     @MainThread
 internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
-        if (pauseFadeAnimator != null) return false
+        if (pauseFade != null) return false
         // hot-swap just pauses the fade
         if (hotSwapActive) return false
         // Podcast episodes are long-form speech: a crossfade would cut the
@@ -464,8 +466,8 @@ internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
         musicHapticsController.bindToPlayer(standby)
         musicHapticsController.onAudioSessionIdChanged(standby.audioSessionId)
         standby.addListener(listener)
-        // Hand over native Media3 audio focus from outgoing to the newly active standby deck.
-        standby.setAudioAttributes(standby.audioAttributes, true)
+        // Both decks share MusicPlayer's focus request throughout the overlap.
+        standby.setAudioAttributes(standby.audioAttributes, false)
         // Hand-off never starts the next song behind a pause.
         if (outgoing.playWhenReady) standby.play()
         // The standby is now the live player; the outgoing one is the next
@@ -534,6 +536,7 @@ internal fun MusicPlayer.updateSystemEffectsState() {
         val effective = systemEffectsModePref && !bypassRoute
         if (effective == systemEffectsEffective) return
         systemEffectsEffective = effective
+        PlaybackDiagnostics.event("Dsp", "systemEffects bridgeActive=${!bypassRoute} pref=$systemEffectsModePref effective=$effective bypassRoute=$bypassRoute")
         val engines = listOfNotNull(
             runCatching { nativeAudioEngine.get() }.getOrNull(),
             secondaryNativeEngine,

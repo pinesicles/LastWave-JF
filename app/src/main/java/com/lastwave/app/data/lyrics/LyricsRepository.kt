@@ -558,14 +558,20 @@ class LyricsRepository @Inject constructor(
         }
 
         if (wordByWord) {
-            // Preferred provider goes first with a bounded head start. Only
-            // word-sync (or instrumental) short-circuits; its line-sync
-            // result is stashed as the top fallback so a word-synced hit
-            // from anywhere else still wins.
-            if (preferred.isWordProvider && !excludedProviders.contains(preferred)) {
+            // Preferred provider goes first with a bounded head start. In AUTO
+            // mode, LastWave Originals takes first priority. Only word-sync
+            // (or instrumental) short-circuits; a line-sync result is stashed
+            // as the top fallback so a word-synced hit from anywhere else still
+            // wins.
+            val headStartProvider = if (preferred == com.lastwave.app.data.local.LyricsProvider.AUTO) {
+                com.lastwave.app.data.local.LyricsProvider.LASTWAVE
+            } else {
+                preferred
+            }
+            if (headStartProvider.isWordProvider && !excludedProviders.contains(headStartProvider)) {
                 val single = withTimeoutOrNull(PREFERRED_HEAD_START_MS) {
                     fetchPreferredWord(
-                        preferred = preferred,
+                        preferred = headStartProvider,
                         title = title,
                         artist = artist,
                         album = album,
@@ -1621,9 +1627,18 @@ class LyricsRepository @Inject constructor(
             }
             raws.sortBy { it.timeMs }
 
+            // A word-timed backing row can start while the lead is still singing, so it must not end the lead row.
+            val enhancedBackground = raws.map { raw ->
+                WORD_STAMP_REGEX.containsMatchIn(raw.body) &&
+                    isBackgroundVocalText(raw.body.replace(WORD_STAMP_REGEX, "").trim())
+            }
             val result = mutableListOf<LyricLine>()
             raws.forEachIndexed { index, raw ->
-                val nextStart = raws.getOrNull(index + 1)?.timeMs
+                var nextIndex = index + 1
+                if (!enhancedBackground[index]) {
+                    while (nextIndex < raws.size && enhancedBackground[nextIndex]) nextIndex++
+                }
+                val nextStart = raws.getOrNull(nextIndex)?.timeMs
                 val cleanText = decodeEntities(raw.body.replace(WORD_STAMP_REGEX, "").trim())
                 val words = parseWordRuns(raw.body, raw.timeMs, nextStart)
                 // Backing vocals ride as dim rows, never bright lead rows.

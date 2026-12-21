@@ -343,6 +343,23 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "audio.pause_on_zero_volume",
+                    title = "Pause Playback at Volume 0",
+                    subtitle = "Automatically pause playback when media volume reaches 0",
+                    keywords = listOf(
+                        "pause", "volume", "zero volume", "mute", "silent",
+                        "auto pause", "media volume", "volume 0"
+                    ),
+                    icon = Icons.AutoMirrored.Rounded.VolumeOff,
+                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    parentTab = SettingsTab.AUDIO,
+                    section = "Audio & Playback",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "audio.auto_save_liked",
                     title = "Auto-save Liked Songs on play",
                     subtitle = "Automatically download played songs in Liked Songs",
@@ -394,6 +411,22 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "audio.release_notifications",
+                    title = "New music releases",
+                    subtitle = "Fresh music from your YouTube Music new releases feed",
+                    keywords = listOf(
+                        "notification", "notifications", "new releases", "release alerts", "alerts"
+                    ),
+                    icon = Icons.Rounded.NotificationsActive,
+                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    parentTab = SettingsTab.AUDIO,
+                    section = "Audio & Playback",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "audio.download_lyrics",
                     title = "Download Lyrics",
                     subtitle = "Save .lrc companion files & embed lyrics in downloaded tracks",
@@ -429,18 +462,18 @@ object SettingsSearchIndex {
             add(
                 SettingsEntry(
                     id = "audio.usb_exclusive",
-                    title = "USB Exclusive Output",
-                    subtitle = "Direct usbdevfs communication with external USB DACs (Android 10+)",
+                    title = "Bit-Perfect USB Driver",
+                    subtitle = "Choose Direct USB (usbdevfs) or Android 14+ Bit-Perfect Mixer",
                     keywords = listOf(
-                        "usb", "dac", "exclusive", "usb exclusive", "usbdevfs", "external dac",
-                        "hardware volume", "headphone amp", "dongle dac"
+                        "usb", "dac", "driver", "exclusive", "usb exclusive", "usbdevfs", "external dac",
+                        "android mixer", "bit-perfect mixer", "hardware volume", "headphone amp", "dongle dac"
                     ),
                     icon = Icons.Rounded.Usb,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
                     parentTab = SettingsTab.AUDIO,
                     section = "Output & Loudness",
-                    type = EntryType.TOGGLE,
+                    type = EntryType.ACTION,
                 )
             )
             add(
@@ -703,17 +736,20 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "appearance.app_font",
                     title = "App Font",
-                    subtitle = "Toggle between system font and custom typography",
+                    subtitle = "Choose from 20 bundled fonts with live preview",
                     keywords = listOf(
                         "font", "typeface", "typography", "text style", "custom font", "app font",
-                        "lettering", "outfit font"
+                        "lettering", "outfit", "inter", "nunito", "montserrat", "rubik", "dm sans",
+                        "manrope", "jakarta", "raleway", "space grotesk", "work sans", "ibm plex",
+                        "red hat", "quicksand", "fraunces", "playfair", "space mono", "bricolage",
+                        "system font", "roboto"
                     ),
                     icon = Icons.Rounded.TextFields,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
                     parentTab = SettingsTab.APPEARANCE,
                     section = "Appearance",
-                    type = EntryType.TOGGLE,
+                    type = EntryType.ACTION,
                 )
             )
             add(

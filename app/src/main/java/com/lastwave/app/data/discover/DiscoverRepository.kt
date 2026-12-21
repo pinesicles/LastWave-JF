@@ -18,6 +18,7 @@ import com.lastwave.app.data.ytmusic.YtMusicAuthManager
 import com.lastwave.app.util.normalizedDiscoveryKey
 import com.lastwave.app.util.ArtistHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,6 +26,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.ArrayDeque
@@ -76,17 +78,40 @@ class DiscoverRepository @Inject constructor(
 
     private val mutex = Mutex()
     private var queue: MutableList<GeneratedTrack> = mutableListOf()
-    private val discoveryPreferences = context.getSharedPreferences("discovery_history", Context.MODE_PRIVATE)
+    private val discoveryPreferences by lazy { context.getSharedPreferences("discovery_history", Context.MODE_PRIVATE) }
     private val shownHistoryLock = Any()
-    @Volatile private var shownKeys: Set<String> = discoveryPreferences.getString("shown_keys", "").orEmpty()
-        .lineSequence().filter(String::isNotBlank).take(MAX_SHOWN_KEYS).toSet()
+    @Volatile private var shownKeysLoaded = false
+    @Volatile private var shownKeys: Set<String> = emptySet()
+
+    init {
+        CoroutineScope(Dispatchers.IO).launch {
+            ensureShownKeysLoaded()
+        }
+    }
+
+    private fun ensureShownKeysLoaded(): Set<String> {
+        if (shownKeysLoaded) return shownKeys
+        return synchronized(shownHistoryLock) {
+            if (shownKeysLoaded) return@synchronized shownKeys
+            val persisted = runCatching {
+                discoveryPreferences.getString("shown_keys", "").orEmpty()
+                    .lineSequence()
+                    .filter(String::isNotBlank)
+                    .take(MAX_SHOWN_KEYS)
+                    .toSet()
+            }.getOrDefault(emptySet())
+            shownKeys = persisted
+            shownKeysLoaded = true
+            persisted
+        }
+    }
     private val explorationSeeds = ArrayDeque<GeneratedTrack>()
     private val _feed = MutableStateFlow<List<GeneratedTrack>>(emptyList())
     val feed: StateFlow<List<GeneratedTrack>> = _feed.asStateFlow()
 
     fun getCachedFeed(): List<GeneratedTrack> = _feed.value
 
-    fun shownRecommendationKeys(): Set<String> = shownKeys
+    fun shownRecommendationKeys(): Set<String> = ensureShownKeysLoaded()
 
     suspend fun rememberShownRecommendations(tracks: List<GeneratedTrack>) = rememberShown(tracks)
 
@@ -173,7 +198,6 @@ class DiscoverRepository @Inject constructor(
             }
         }
         val feedSeeds = _feed.value.shuffled()
-        val trackSeedLimit = if (recommendationRepository.isSpotifyActive()) 2 else MAX_TRACK_SEEDS
         val trackSeeds = buildList {
             addAll(profile?.recentTracksRaw.orEmpty().shuffled().take(2).map { TasteSeed(it, 100) })
             addAll(profile?.topTracksRaw.orEmpty().shuffled().take(2).map { TasteSeed(it, 88) })
@@ -187,7 +211,8 @@ class DiscoverRepository @Inject constructor(
             .groupBy { it.track.key }
             .map { (_, seeds) -> seeds.maxBy { it.weight } }
             .sortedByDescending(TasteSeed::weight)
-            .take(trackSeedLimit)
+            // Every Spotify pick costs a YouTube search.
+            .take(if (recommendationRepository.isSpotifyActive()) 3 else MAX_TRACK_SEEDS)
 
         for (seed in trackSeeds) {
             jobs += async(Dispatchers.IO) {
@@ -234,14 +259,9 @@ class DiscoverRepository @Inject constructor(
             }
         }
 
-        val tagPool = profile?.topTags.orEmpty().ifEmpty {
-            if (profile?.hasPersonalSignals == true) emptySet() else CURATED_GENRE_SEEDS.toSet()
-        }
-        val availableTags = tagPool
-            .filter(String::isNotBlank)
-            .distinct()
-            .shuffled()
-            .take(2)
+        // Genres only stand in until there is listening to go on.
+        val availableTags =
+            if (profile?.hasPersonalSignals == true) emptyList() else CURATED_GENRE_SEEDS.shuffled().take(2)
 
         for (tag in availableTags) {
             jobs += async(Dispatchers.IO) {
@@ -333,14 +353,13 @@ class DiscoverRepository @Inject constructor(
         class ScoredCandidate(val candidate: RankedCandidate, val score: Double)
 
         val ranked = candidates.values
-            .filterNot { normalizedDiscoveryKey(it.track.name, it.track.artist) in shownKeys || isAlreadyListened(it.track) }
+            .filterNot { normalizedDiscoveryKey(it.track.name, it.track.artist) in ensureShownKeysLoaded() || isAlreadyListened(it.track) }
             .map { candidate ->
                 val affinity = profile?.artistAffinity?.get(candidate.track.artist.trim().lowercase()) ?: 0.0
                 val consensus = minOf(24, (candidate.sources.size - 1).coerceAtLeast(0) * 8)
-                val similarity = (candidate.track.match ?: 0.0).coerceIn(0.0, 1.0) * 24.0
                 val savedPenalty = if (candidate.track.key in savedPlaylistKeys) SAVED_TRACK_SCORE_PENALTY else 0.0
                 val jitter = Random.nextDouble() * 3.0
-                val finalScore = candidate.strongestWeight + consensus + similarity +
+                val finalScore = candidate.strongestWeight + consensus +
                     affinity * 26.0 - savedPenalty + jitter
                 ScoredCandidate(candidate, finalScore)
             }
@@ -380,7 +399,8 @@ class DiscoverRepository @Inject constructor(
      *  underlying pool transparently when running low. */
     suspend fun nextBatch(count: Int = 8): List<GeneratedTrack> = mutex.withLock {
         val (heardKeys, _) = collectHeardSignals(loadProfile = false)
-        queue = freshDiscoveryTracks(generateRepository.filterRecommendationExclusions(queue), heardKeys + shownKeys).toMutableList()
+        val currentShownKeys = ensureShownKeysLoaded()
+        queue = freshDiscoveryTracks(generateRepository.filterRecommendationExclusions(queue), heardKeys + currentShownKeys).toMutableList()
         var attempts = 0
         while (queue.size < count && attempts < MAX_REFILL_ATTEMPTS) {
             refillQueue()
@@ -416,7 +436,8 @@ class DiscoverRepository @Inject constructor(
      *  distinct from the passive infinite-scroll batches. */
     suspend fun surpriseMe(): GeneratedTrack? = mutex.withLock {
         val (heardKeys, _) = collectHeardSignals(loadProfile = false)
-        queue = freshDiscoveryTracks(generateRepository.filterRecommendationExclusions(queue), heardKeys + shownKeys).toMutableList()
+        val currentShownKeys = ensureShownKeysLoaded()
+        queue = freshDiscoveryTracks(generateRepository.filterRecommendationExclusions(queue), heardKeys + currentShownKeys).toMutableList()
         var attempts = 0
         while (queue.isEmpty() && attempts < MAX_REFILL_ATTEMPTS) {
             refillQueue()
@@ -442,6 +463,7 @@ class DiscoverRepository @Inject constructor(
 
     private fun rememberShown(tracks: List<GeneratedTrack>) {
         synchronized(shownHistoryLock) {
+            ensureShownKeysLoaded()
             val updated = shownKeys.toMutableSet()
             tracks.forEach { updated += normalizedDiscoveryKey(it.name, it.artist) }
             while (updated.size > MAX_SHOWN_KEYS) updated.remove(updated.first())
@@ -453,6 +475,7 @@ class DiscoverRepository @Inject constructor(
     suspend fun reset(clearShown: Boolean = true) = mutex.withLock {
         queue = mutableListOf()
         if (clearShown) synchronized(shownHistoryLock) {
+            shownKeysLoaded = true
             shownKeys = emptySet()
             discoveryPreferences.edit().remove("shown_keys").apply()
         }

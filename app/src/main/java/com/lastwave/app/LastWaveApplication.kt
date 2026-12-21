@@ -59,8 +59,11 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         // This replaces CrashGuard: it records the same uncaught exceptions plus
         // ANRs, native crashes and low-memory kills, keeping the last 10 as
         // separate readable files instead of one truncating log.
-        com.lastwave.app.diagnostics.Diagnostics.install(this)
+        // The trail starts first: Diagnostics records the previous session end on
+        // its own thread, and that thread writes a trail marker. Started before
+        // begin(), the marker found no file and vanished silently.
         StartupTrail.begin(this)
+        com.lastwave.app.diagnostics.Diagnostics.install(this)
         StartupTrail.mark("app.attach")
     }
 
@@ -76,10 +79,20 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         runCatching { appLocaleManager.get().start() }
         runCatching { com.lastwave.app.playback.PlaybackDiagnostics.install(this) }
         runCatching { com.lastwave.app.data.music.potoken.BotGuardTokenGenerator.initialize(this) }
-        runCatching { com.lastwave.app.data.canvas.CanvasCache.init(this) }
-        // On-demand lyric translation/romanization keeps its bounded result
-        // cache under the app cache directory so Android may reclaim it.
-        runCatching { com.lastwave.app.data.lyrics.LyricsTranslation.cacheDir = cacheDir }
+        // Both touch disk or build heavy statics (SimpleCache scans its directory and opens
+        // SQLite; LyricsTranslation's initialiser compiles ICU regexes), so they stay off the
+        // main thread. CanvasCache.init is idempotent and synchronized, and translation only
+        // reads cacheDir later from a suspend call, so late assignment is safe.
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching { com.lastwave.app.data.canvas.CanvasCache.init(this@LastWaveApplication) }
+            // On-demand lyric translation/romanization keeps its bounded result
+            // cache under the app cache directory so Android may reclaim it.
+            runCatching { com.lastwave.app.data.lyrics.LyricsTranslation.cacheDir = cacheDir }
+            // Warm regex-heavy static initialisers here so the first lyrics or scrobble call on the
+            // main thread finds them already built (LASTWAVE-ANDROID-1H, 1G2).
+            runCatching { com.lastwave.app.data.lyrics.LyricsSanitizer.sanitizePlain("") }
+            runCatching { com.lastwave.app.util.cleanScrobbleMetadata("", "") }
+        }
         // First-song OPUS warmup: visitorData + BotGuard must be
         // ready before the first tap, not 2.5s after. Immediate and never
         // throws; the delayed block below keeps the rest lazy.
@@ -87,6 +100,11 @@ class LastWaveApplication : Application(), ImageLoaderFactory {
         // the saved icon's alias is enabled. No-op when already correct.
         applicationScope.launch(Dispatchers.IO) {
             runCatching { themeRepository.get().reconcileAppIcon() }
+        }
+        applicationScope.launch(Dispatchers.IO) {
+            // Hydrate saved heart keys immediately so Liked Songs show pink on first open.
+            runCatching { likedSongsManager.get().hydrate() }
+                .onFailure { com.lastwave.app.diagnostics.AppLog.e("LastWaveStartup", "Liked Songs hydration failed", it) }
         }
         applicationScope.launch(Dispatchers.IO) {
             // Warm the InnerTube web config (visitor data) so the first

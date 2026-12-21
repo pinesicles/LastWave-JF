@@ -169,8 +169,12 @@ class OutsideSourcesViewModel @Inject constructor(
                 val have = favs.mapTo(HashSet()) { norm(it.title) + "|" + norm(it.artist) }
                 val seeds = favs.shuffled().take(30).map { GeneratedTrack(name = it.title, artist = it.artist, album = it.album) }
                 // The shelf is rebuilt at most every 12 hours; in between it comes from a small on-disk copy (no YouTube traffic).
-                val fresh = RecsCache.load(appContext) ?: generate.fetchRecommendations(20, extraSeeds = seeds.take(8))
-                    .also { RecsCache.save(appContext, it) }
+                val fresh = RecsCache.load(appContext) ?: run {
+                    // Songs like a few of your favourites; local listening tops it up when that comes back thin.
+                    val similar = seeds.take(3).flatMap { runCatching { generate.fetchSimilarTracks(it.name, it.artist, 25) }.getOrDefault(emptyList()) }
+                    val pool = generate.deduplicate(similar.shuffled())
+                    (if (pool.size < 20) generate.deduplicate(pool + generate.fetchLocalFallbackMix(20)) else pool).take(20)
+                }.also { RecsCache.save(appContext, it) }
                 _recommendations.value = fresh
                     .map { it.toPlayableTrack() }
                     .filter { !it.videoId.isNullOrBlank() && (norm(it.title) + "|" + norm(it.artist)) !in have }

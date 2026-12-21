@@ -46,7 +46,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -97,6 +101,7 @@ fun LoginScreen(
     var password by rememberSaveable { mutableStateOf("") }
     var apiKey by rememberSaveable { mutableStateOf("") }
     var apiSecret by rememberSaveable { mutableStateOf("") }
+    val coroutineScope = rememberCoroutineScope()
 
     var restoreReadError by remember {
         mutableStateOf(
@@ -107,15 +112,19 @@ fun LoginScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null && onRestoreBackupAndSignIn != null) {
-            val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Could not read this backup")
-            }
-            content.onSuccess {
-                restoreReadError = null
-                onRestoreBackupAndSignIn(it)
-            }.onFailure {
-                restoreReadError = it.message ?: "Could not read this backup"
+            coroutineScope.launch {
+                val content = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("Could not read this backup")
+                    }
+                }
+                content.onSuccess {
+                    restoreReadError = null
+                    onRestoreBackupAndSignIn(it)
+                }.onFailure {
+                    restoreReadError = it.message ?: "Could not read this backup"
+                }
             }
         }
     }
@@ -330,7 +339,7 @@ fun LoginScreen(
                 if (onRestoreBackupAndSignIn != null) {
                     Spacer(Modifier.height(16.dp))
                     OutlinedButton(
-                        onClick = { restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        onClick = { com.lastwave.app.ui.common.launchSafely(restoreBackupLauncher, arrayOf("application/json", "text/plain", "*/*"), context) },
                         enabled = !busy,
                         shape = ExpressivePillShape,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -365,7 +374,7 @@ fun LoginScreen(
                         TextButton(onClick = {
                             restoreReadError = null
                             onDismissError()
-                        }) { Text(stringResource(R.string.gen_dismiss)) }
+                        }) { Text(stringResource(R.string.login_dismiss)) }
                     }
                 }
             }

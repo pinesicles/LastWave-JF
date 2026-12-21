@@ -71,6 +71,18 @@ object NewReleaseNotifications {
     /** Opens the app on Home, where the followed artists' releases shelf lives. */
     const val ACTION_OPEN_FOLLOWED = "com.lastwave.app.OPEN_FOLLOWED_RELEASES"
     internal const val CHANNEL_ID = "new_music_releases"
+    internal const val PREFS = "new_release_notifications"
+    private const val NOTIFICATION_ID = 6_301
+
+    // In-app switch: OriginOS and some other skins hide Android's per-channel toggles.
+    fun isUserEnabled(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", true)
+
+    // Same lock as show()'s final check + notify, so an alert can't post right after the switch turns off.
+    fun setUserEnabled(context: Context, on: Boolean) = synchronized(this) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).apply()
+        if (!on) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    }
 
     fun schedule(context: Context) {
         createChannel(context)
@@ -102,6 +114,7 @@ object NewReleaseNotifications {
     }
 
     internal fun enabled(context: Context): Boolean {
+        if (!isUserEnabled(context)) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return false
@@ -118,7 +131,7 @@ object NewReleaseNotifications {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
-            context, 6_301, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            context, NOTIFICATION_ID, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val lines = releases.take(5).map { release ->
             release.author?.takeIf(String::isNotBlank)?.let { "${release.title} · $it" } ?: release.title
@@ -133,7 +146,10 @@ object NewReleaseNotifications {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             .build()
-        context.getSystemService(NotificationManager::class.java)?.notify(6_301, notification)
+        synchronized(this) {
+            if (!enabled(context)) return
+            context.getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+        }
     }
 }
 

@@ -307,7 +307,6 @@ import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
 import com.lastwave.app.ui.common.GroupGap
-import com.lastwave.app.ui.common.TopCurvedSectionClipShape
 import com.lastwave.app.ui.common.groupPositionFor
 import com.lastwave.app.ui.common.groupShape
 import com.lastwave.app.ui.theme.LocalLiquidGlass
@@ -351,7 +350,6 @@ class PlayerViewModel @Inject constructor(
     private val settingsPreferences: com.lastwave.app.data.local.SettingsPreferences,
     val navigator: com.lastwave.app.ui.navigation.ArtistAlbumNavigator,
     val genreExplorer: com.lastwave.app.ui.genres.GenreExplorer,
-    val mixLauncher: com.lastwave.app.ui.generate.MixLauncher,
     private val ytMusicLibraryManager: com.lastwave.app.data.ytmusic.YtMusicLibraryManager,
     private val trackLikeController: com.lastwave.app.data.playlist.TrackLikeController,
     private val downloadManager: com.lastwave.app.data.download.TrackDownloadManager,
@@ -398,6 +396,7 @@ class PlayerViewModel @Inject constructor(
     val offlinePlaylists = localOfflineRepository.playlists
     private var customPlaylistsLoaded = false
     val likedTrackKeys = trackLikeController.likedTrackKeys
+    fun isLiked(track: PlayableTrack, likedKeys: Set<String>) = trackLikeController.isLiked(track, likedKeys)
 
     // Account controls project the same state as the heart. A second status read
     // could arrive after a tap and make the next request perform the opposite action.
@@ -414,6 +413,8 @@ class PlayerViewModel @Inject constructor(
 
     private val _toastMessage = MutableSharedFlow<String>()
     val toastMessage = _toastMessage.asSharedFlow()
+
+    val snackbarEvent = player.zeroVolumePlaybackObserver.snackbarEvent
 
     private val _liveLyricsOffsetMs = MutableStateFlow<Long?>(null)
     val liveLyricsOffsetMs: StateFlow<Long> = combine(
@@ -486,7 +487,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     init {
-        player.restoreSessionIfNeeded()
+        player.restoreSessionAsyncIfNeeded()
         viewModelScope.launch {
             playlistRepository.changes.collect {
                 if (customPlaylistsLoaded) refreshCustomPlaylists()
@@ -708,11 +709,13 @@ class PlayerViewModel @Inject constructor(
                 val wordByWord = settingsPreferences.settings.first().wordByWordLyrics
 
                 val result = try {
-                    val resolvedLocalUrl = com.lastwave.app.data.generate.LocalAudioFormats
-                        .importedPathOrNull(track.playbackUrl)
-                    val resolvedLrc = jellyLyrics.pathFor(track)
-                        ?: resolvedLocalUrl?.let { localMusicLibrary.lrcUriFor(it) }
-                        ?: resolvedLocalUrl?.let(com.lastwave.app.data.generate.LocalAudioFormats::lrcPathFor)
+                    val resolvedLrc = withContext(Dispatchers.IO) {
+                        val resolvedLocalUrl = com.lastwave.app.data.generate.LocalAudioFormats
+                            .importedPathOrNull(track.playbackUrl)
+                        jellyLyrics.pathFor(track)
+                            ?: resolvedLocalUrl?.let { localMusicLibrary.lrcUriFor(it) }
+                            ?: resolvedLocalUrl?.let(com.lastwave.app.data.generate.LocalAudioFormats::lrcPathFor)
+                    }
                     lyricsRepository.getLyrics(
                         title = track.title,
                         artist = track.artist,
@@ -726,10 +729,8 @@ class PlayerViewModel @Inject constructor(
                         overrideProvider = overrideProvider,
                         excludedProviders = excludedProviders,
                         onPartialResult = { partial ->
-                            withContext(Dispatchers.Main.immediate) {
-                                coroutineContext.ensureActive()
-                                publishLyrics(partial, wanted = track)
-                            }
+                            coroutineContext.ensureActive()
+                            publishLyrics(partial, wanted = track)
                         },
                     )
                 } catch (error: CancellationException) {
@@ -779,89 +780,92 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    private fun publishLyrics(result: LyricsResult, wanted: PlayableTrack? = null) {
+    private fun isWantedLyricsTrack(wanted: PlayableTrack?): Boolean {
+        if (wanted == null) return true
+        val current = player.state.value.current ?: return false
+        return if (!wanted.videoId.isNullOrBlank() || !current.videoId.isNullOrBlank()) {
+            !wanted.videoId.isNullOrBlank() && wanted.videoId == current.videoId
+        } else {
+            val wantedLocal = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(wanted.playbackUrl)
+            val currentLocal = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(current.playbackUrl)
+            current.title.equals(wanted.title, ignoreCase = true) &&
+                current.artist.equals(wanted.artist, ignoreCase = true) &&
+                (wantedLocal == null || currentLocal == null || wantedLocal == currentLocal)
+        }
+    }
+
+    private suspend fun publishLyrics(result: LyricsResult, wanted: PlayableTrack? = null) {
         // A superseded fetch (user skipped while it was in flight) must
         // never paint the previous song's lyrics over the new one. The job
         // cancel covers most of it; this covers the already-posted tail.
-        if (wanted != null) {
-            val current = player.state.value.current
-            val same = if (!wanted.videoId.isNullOrBlank() || !current?.videoId.isNullOrBlank()) {
-                !wanted.videoId.isNullOrBlank() && wanted.videoId == current?.videoId
-            } else {
-                val wantedLocal = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(wanted.playbackUrl)
-                val currentLocal = com.lastwave.app.data.generate.LocalAudioFormats.importedPathOrNull(current?.playbackUrl)
-                current != null &&
-                    current.title.equals(wanted.title, ignoreCase = true) &&
-                    current.artist.equals(wanted.artist, ignoreCase = true) &&
-                    (wantedLocal == null || currentLocal == null || wantedLocal == currentLocal)
-            }
-            if (!same) return
+        val resolvedTrack = withContext(Dispatchers.Main.immediate) {
+            if (!isWantedLyricsTrack(wanted)) return@withContext null
+            wanted ?: player.state.value.current
         }
+        if (wanted != null && resolvedTrack == null) return
+
         when (result) {
             is LyricsResult.Success -> {
-                val prov = com.lastwave.app.data.lyrics.providerForSource(result.source)
-                if (prov != null) {
-                    val status = when {
-                        result.isWordSynced -> LyricsSyncType.WORD_SYNC
-                        result.isSynced && result.lines.isNotEmpty() -> LyricsSyncType.LINE_SYNC
-                        !result.plainLyrics.isNullOrBlank() || result.lines.isNotEmpty() -> LyricsSyncType.NO_SYNC
-                        else -> LyricsSyncType.NO_LYRICS
+                val (uiState, preparedLines) = withContext(Dispatchers.Default) {
+                    val lines = if (result.isSynced && result.lines.isNotEmpty() && !result.isInstrumental) {
+                        com.lastwave.app.ui.player.normalizeWordSpacing(
+                            com.lastwave.app.data.lyrics.LyricsRepository.normalizeLyricTiming(
+                                com.lastwave.app.data.lyrics.LyricsSanitizer.sanitize(result.lines),
+                            ),
+                        )
+                    } else result.lines.filterNot {
+                        com.lastwave.app.data.lyrics.LyricsSanitizer.shouldSuppress(it.text)
                     }
-                    _lyricsProviderStatuses.update { it + (prov to status) }
-                }
-                // Single funnel for everything the views draw, mirroring the
-                // reference lyrics clients: one provider
-                // timestamp stays one drawn row. The timeline is de-overlapped
-                // once so word fill, line focus and auto-scroll all read the
-                // same edge-to-edge clock, then provider fragments are merged
-                // into whitespace-true words so spacing and punctuation render
-                // as authored. Rows are never merged or re-timed here â€” that
-                // grouping is what broke line-by-line sync (two sung lines
-                // shown as one, focus arriving late). Word-sync rows render
-                // word-by-word; rows without syllables fall back to
-                // line-by-line focus on the same clock.
-                // Credit / provider / metadata rows are dropped and speaker
-                // labels become duet roles before anything is drawn; only
-                // whole rows or leading labels go, timing is never touched.
-                val lines = if (result.isSynced && result.lines.isNotEmpty() && !result.isInstrumental) {
-                    com.lastwave.app.ui.player.normalizeWordSpacing(
-                        com.lastwave.app.data.lyrics.LyricsRepository.normalizeLyricTiming(
-                            com.lastwave.app.data.lyrics.LyricsSanitizer.sanitize(result.lines),
-                        ),
+                    val plain = com.lastwave.app.data.lyrics.LyricsSanitizer.sanitizePlain(result.plainLyrics)
+                    val state = LyricsUiState.Success(
+                        lines = lines,
+                        isSynced = result.isSynced,
+                        isWordSynced = result.isWordSynced || lines.any { it.hasSyllables },
+                        plainLyrics = plain,
+                        isInstrumental = result.isInstrumental,
+                        source = result.source,
+                        trackKey = resolvedTrack?.let(::lyricsTrackKey),
                     )
-                } else result.lines.filterNot {
-                    com.lastwave.app.data.lyrics.LyricsSanitizer.shouldSuppress(it.text)
+                    state to lines
                 }
-                val resolvedTrack = wanted ?: player.state.value.current
-                if (result.isSynced && !result.isInstrumental) {
-                    // The OriginOS music card shows the same lyrics as this screen.
-                    resolvedTrack?.let {
-                        com.lastwave.app.playback.OriginOsMusicCard.publishPlayerLyrics(it, lines)
+                withContext(Dispatchers.Main.immediate) {
+                    if (!isWantedLyricsTrack(wanted)) return@withContext
+                    val prov = com.lastwave.app.data.lyrics.providerForSource(result.source)
+                    if (prov != null) {
+                        val status = when {
+                            result.isWordSynced -> LyricsSyncType.WORD_SYNC
+                            result.isSynced && result.lines.isNotEmpty() -> LyricsSyncType.LINE_SYNC
+                            !result.plainLyrics.isNullOrBlank() || result.lines.isNotEmpty() -> LyricsSyncType.NO_SYNC
+                            else -> LyricsSyncType.NO_LYRICS
+                        }
+                        _lyricsProviderStatuses.update { it + (prov to status) }
                     }
-                }
-                _lyricsState.value = LyricsUiState.Success(
-                    lines = lines,
-                    isSynced = result.isSynced,
-                    isWordSynced = result.isWordSynced || lines.any { it.hasSyllables },
-                    plainLyrics = com.lastwave.app.data.lyrics.LyricsSanitizer.sanitizePlain(result.plainLyrics),
-                    isInstrumental = result.isInstrumental,
-                    source = result.source,
-                    trackKey = resolvedTrack?.let(::lyricsTrackKey),
-                )
-                // Multi-artist songs: once the Genius labels are in, the same lines come back tinted by singer.
-                if (resolvedTrack != null && result.isSynced && !result.isInstrumental && JwPlayerPrefs.singerColours) {
-                    val key = lyricsTrackKey(resolvedTrack)
-                    viewModelScope.launch {
-                        val painted = singers.paint(lines, resolvedTrack.title, resolvedTrack.artist) ?: return@launch
-                        _lyricsState.update { s -> if (s is LyricsUiState.Success && s.trackKey == key && s.lines === lines) s.copy(lines = painted) else s }
+                    if (result.isSynced && !result.isInstrumental) {
+                        // The OriginOS music card shows the same lyrics as this screen.
+                        resolvedTrack?.let {
+                            com.lastwave.app.playback.OriginOsMusicCard.publishPlayerLyrics(it, preparedLines)
+                        }
+                    }
+                    _lyricsState.value = uiState
+                    // Multi-artist songs: once the Genius labels are in, the same lines come back tinted by singer.
+                    if (resolvedTrack != null && result.isSynced && !result.isInstrumental && JwPlayerPrefs.singerColours) {
+                        val key = lyricsTrackKey(resolvedTrack)
+                        viewModelScope.launch {
+                            val painted = singers.paint(preparedLines, resolvedTrack.title, resolvedTrack.artist) ?: return@launch
+                            _lyricsState.update { s -> if (s is LyricsUiState.Success && s.trackKey == key && s.lines === preparedLines) s.copy(lines = painted) else s }
+                        }
                     }
                 }
             }
             is LyricsResult.Empty -> {
-                _lyricsState.value = LyricsUiState.Empty
+                withContext(Dispatchers.Main.immediate) {
+                    if (isWantedLyricsTrack(wanted)) _lyricsState.value = LyricsUiState.Empty
+                }
             }
             is LyricsResult.Error -> {
-                _lyricsState.value = LyricsUiState.Error(result.message)
+                withContext(Dispatchers.Main.immediate) {
+                    if (isWantedLyricsTrack(wanted)) _lyricsState.value = LyricsUiState.Error(result.message)
+                }
             }
         }
     }
@@ -936,6 +940,25 @@ class PlayerViewModel @Inject constructor(
         val generatedTrack = track.toGeneratedTrack()
         val remoteIds = playlistIds.filterTo(mutableSetOf()) { it < 0L }
         return ytMusicLibraryManager.findCachedDuplicatePlaylistIds(remoteIds, generatedTrack)
+    }
+
+    fun saveQueueAsPlaylist(title: String, queue: List<PlayableTrack>) {
+        // Playlists hold songs only; a podcast episode would be looked up as a song.
+        val tracks = queue.filter { it.mediaType == com.lastwave.app.playback.MediaType.SONG }.map { it.toGeneratedTrack() }
+        viewModelScope.launch {
+            try {
+                if (tracks.isEmpty()) {
+                    _toastMessage.emit("No songs to save")
+                    return@launch
+                }
+                val saved = playlistRepository.save(title.trim(), "Custom playlist", "custom", tracks)
+                _toastMessage.emit("Saved as \"${saved.title}\"")
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                _toastMessage.emit("Couldn't save playlist. Try again.")
+            }
+        }
     }
 
     fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
@@ -1053,10 +1076,11 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun toggleLiked(track: PlayableTrack) {
+    fun toggleLiked(track: PlayableTrack, onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch {
             try {
                 val liked = trackLikeController.toggle(track)
+                onResult?.invoke(liked)
                 _toastMessage.emit(if (liked) "Added to Liked Songs" else "Removed from Liked Songs")
             } catch (cancellation: CancellationException) {
                 throw cancellation

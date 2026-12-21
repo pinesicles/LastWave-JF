@@ -5,12 +5,9 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,7 +68,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
@@ -126,11 +122,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
-import com.lastwave.app.data.generate.isLocalFile
 import com.lastwave.app.data.generate.youtubeVideoIdOrNull
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.isYouTubeOnly
 import com.lastwave.app.playback.toPlayableTrack
+import com.lastwave.app.ui.common.AnimatedTopBarSurface
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ExpressiveLoadingIndicator
 import com.lastwave.app.ui.common.GroupGap
@@ -192,7 +188,7 @@ internal object PlaylistSortMemory {
 fun PlaylistDetailScreen(
     playlistId: Long,
     onBack: () -> Unit,
-    onOpenPlaylist: ((Long) -> Unit)? = null,
+    initialOfflinePlaylistId: String? = null,
     viewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val textContext = LocalContext.current
@@ -202,6 +198,12 @@ fun PlaylistDetailScreen(
     val haptic = LocalHapticFeedback.current
     val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
     val playbackState by musicPlayer.listPlaybackState.collectAsStateWithLifecycle()
+
+    // M3U8 export goes through the system document picker so the user picks
+    // where the file lands; prepareM3u8Export supplies the suggested name.
+    val m3u8ExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        viewModel.completeM3u8Export(uri)
+    }
 
     LaunchedEffect(playlistId) {
         viewModel.loadDetail(playlistId)
@@ -259,6 +261,7 @@ fun PlaylistDetailScreen(
     if (playlist.mode == LOCAL_SONGS_MODE) {
         LocalMusicHub(
             playlist = playlist,
+            initialOfflinePlaylistId = initialOfflinePlaylistId,
             onBack = onBack,
         )
         return
@@ -953,21 +956,10 @@ fun PlaylistDetailScreen(
         }
 
         // 2. Floating Top Bar with Frosted Glass styling & Smooth Scrolled Header
-        val topBarBg by animateColorAsState(
-            targetValue = if (showScrolledHeader) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f) else Color.Transparent,
-            animationSpec = tween(260),
-            label = "topBarBg",
-        )
-        val topBarElevation by animateDpAsState(
-            targetValue = if (showScrolledHeader) 6.dp else 0.dp,
-            animationSpec = tween(260),
-            label = "topBarElevation",
-        )
-
-        Surface(
-            color = topBarBg,
-            tonalElevation = topBarElevation,
-            shadowElevation = topBarElevation,
+        AnimatedTopBarSurface(
+            color = if (showScrolledHeader) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f) else Color.Transparent,
+            elevation = if (showScrolledHeader) 6.dp else 0.dp,
+            durationMillis = 260,
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter),
@@ -1167,31 +1159,6 @@ fun PlaylistDetailScreen(
                                     },
                                 )
                             } else {
-                                if (playlist.mode != LIKED_SONGS_MODE) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.regeneratingId == playlistId) stringResource(R.string.pl_regenerating)
-                                                else stringResource(R.string.pd_regenerate_playlist),
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Rounded.Refresh,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                            )
-                                        },
-                                        enabled = state.regeneratingId == null,
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                            viewModel.regenerate(playlistId) { newId ->
-                                                onOpenPlaylist?.invoke(newId)
-                                            }
-                                            overflowMenuOpen = false
-                                        },
-                                    )
-                                }
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.pd_change_cover)) },
                                     leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
@@ -1289,38 +1256,6 @@ fun PlaylistDetailScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = state.regeneratingId == playlistId,
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = FloatingNavDefaults.contentBottomPadding() + 12.dp),
-        ) {
-            Surface(
-                shape = ExpressivePillShape,
-                color = MaterialTheme.colorScheme.inverseSurface,
-                shadowElevation = 8.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator(
-                        size = 20.dp,
-                        color = MaterialTheme.colorScheme.inverseOnSurface,
-                        strokeWidth = 2.dp,
-                    )
-                    Text(
-                        stringResource(R.string.pd_building),
-                        color = MaterialTheme.colorScheme.inverseOnSurface,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-        }
-
         // Toasts
         state.toastMessage?.let { msg ->
             LaunchedEffect(msg) {
@@ -1374,7 +1309,7 @@ fun PlaylistDetailScreen(
                     onClick = {
                         coverPickerPending = true
                         coverEditorOpen = false
-                        coverPicker.launch(arrayOf("image/*"))
+                        com.lastwave.app.ui.common.launchSafely(coverPicker, arrayOf("image/*"), context)
                     },
                 ) {
                     Text(if (playlist.customCoverUri.isNullOrBlank()) stringResource(R.string.pl_choose_image) else stringResource(R.string.pl_change_image))
@@ -1496,6 +1431,14 @@ fun PlaylistDetailScreen(
             onSaveM3u = { viewModel.exportSave(id, ExportFormat.M3U) },
             onShareCsv = { viewModel.exportShare(id, ExportFormat.CSV) },
             onShareM3u = { viewModel.exportShare(id, ExportFormat.M3U) },
+            onSaveM3u8 = {
+                viewModel.prepareM3u8Export(id)?.let { filename ->
+                    if (!com.lastwave.app.ui.common.launchSafely(m3u8ExportLauncher, filename, context)) {
+                        viewModel.cancelPendingM3u8Export()
+                    }
+                }
+            },
+            onShareM3u8 = { viewModel.exportShare(id, ExportFormat.M3U8) },
         )
     }
 
@@ -1504,8 +1447,8 @@ fun PlaylistDetailScreen(
         TrackContextMenuSheet(
             target = TrackMenuTarget.Track(track.name, track.artist, track.url),
             capabilities = TrackMenuCapabilities(showDeleteScrobble = true, showRecommendationExclusion = true),
-            // Keep the file path so menu actions play / add the local copy.
-            playableTrack = track.takeIf { it.isLocalFile() }?.toPlayableTrack(),
+            // Keep the file path or video id so menu actions use this exact copy.
+            playableTrack = track.toPlayableTrack(),
             playbackSourceLabel = playlist.title,
             onDismiss = { menuTarget = null },
             onRemoveFromPlaylist = {
@@ -1554,6 +1497,8 @@ private fun NativeTrackRow(
         },
         onLongClick = onLongClick,
         modifier = modifier,
+        // Off while selecting songs.
+        queueTrack = if (selected != null) null else ({ track.toPlayableTrack() }),
         leading = {
             Box(modifier = Modifier.size(52.dp)) {
                 ArtworkImage(

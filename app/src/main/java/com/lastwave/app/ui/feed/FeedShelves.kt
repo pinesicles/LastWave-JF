@@ -168,7 +168,6 @@ import com.lastwave.app.ui.common.LocalAmbientAnimationsActive
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMiniTrayData
 import com.lastwave.app.ui.common.TrackMiniTraySheet
-import com.lastwave.app.ui.common.TopCurvedSectionClipShape
 import com.lastwave.app.ui.common.WindowSizeClass
 import com.lastwave.app.ui.common.rememberWindowSizeClass
 import com.lastwave.app.ui.common.TrackMenuCapabilities
@@ -278,14 +277,7 @@ internal fun HomeShelfCard(
                 content = {
                     itemsIndexed(
                         shelf.items,
-                        key = { _, item ->
-                            when (item) {
-                                is HomeShelfItem.Track -> "t_${item.track.videoId}"
-                                is HomeShelfItem.Playlist -> "p_${item.playlist.id}"
-                                is HomeShelfItem.PodcastEpisode -> "e_${item.videoId}"
-                                is HomeShelfItem.PodcastShow -> "s_${item.browseId}"
-                            }
-                        },
+                        key = { index, _ -> uniqueShelfItemKey(shelf.items, index) },
                         contentType = { _, item -> item::class.java.simpleName },
                     ) { _, shelfItem ->
                         Box(Modifier.animateItem()) {
@@ -877,4 +869,17 @@ internal fun FeedSectionHeader(
             }
         }
     }
+}
+
+/** Lazy keys must be unique: a shelf can list the same video twice, which crashed the row. */
+internal fun uniqueShelfItemKey(items: List<HomeShelfItem>, index: Int): String {
+    val key = shelfItemKey(items[index])
+    return if (items.indexOfFirst { shelfItemKey(it) == key } == index) key else "${key}#$index"
+}
+
+private fun shelfItemKey(item: HomeShelfItem): String = when (item) {
+    is HomeShelfItem.Track -> "t_${item.track.videoId}"
+    is HomeShelfItem.Playlist -> "p_${item.playlist.id}"
+    is HomeShelfItem.PodcastEpisode -> "e_${item.videoId}"
+    is HomeShelfItem.PodcastShow -> "s_${item.browseId}"
 }

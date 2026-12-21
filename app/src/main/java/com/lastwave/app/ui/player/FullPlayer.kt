@@ -28,13 +28,13 @@ import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.lastwave.app.ui.common.PredictiveBackScreen
+import com.lastwave.app.ui.theme.SystemBarIconAppearance
 import com.lastwave.app.playback.haptics.MusicHapticsConfig
 import com.lastwave.app.playback.haptics.MusicHapticsEngineMode
 import com.lastwave.app.playback.haptics.MusicHapticsIntensity
@@ -64,13 +64,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import com.lastwave.app.ui.player.automix.AutoMixPopupHost
 import com.lastwave.app.ui.player.automix.AutoMixPopupState
 import com.lastwave.app.ui.player.automix.autoMixIdentity
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.cos
 import kotlin.math.sin
@@ -268,6 +269,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -276,6 +279,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
@@ -333,7 +340,6 @@ import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
 import com.lastwave.app.ui.common.GroupGap
-import com.lastwave.app.ui.common.TopCurvedSectionClipShape
 import com.lastwave.app.ui.common.groupPositionFor
 import com.lastwave.app.ui.common.groupShape
 import com.lastwave.app.ui.theme.LocalLiquidGlass
@@ -411,11 +417,14 @@ internal fun FullPlayer(
     onCollapse: () -> Unit,
     onOpenArtist: (String) -> Unit = {},
     isLiked: Boolean = false,
-    onToggleLiked: () -> Unit = {},
+    onToggleLiked: ((Boolean) -> Unit) -> Unit = {},
     onDoubleTapLike: () -> Unit = {},
     youTubeLiked: Boolean? = null,
     onToggleYouTubeLike: () -> Unit = {},
     onDragStatusChange: (Boolean) -> Unit = {},
+    onDismissDragStart: (() -> Unit)? = null,
+    onDismissDragDelta: ((Float) -> Float)? = null,
+    onDismissDragEnd: ((Float, Boolean) -> Unit)? = null,
     isOpen: Boolean = true,
     lyricsProviderStatuses: Map<com.lastwave.app.data.local.LyricsProvider, LyricsSyncType> = emptyMap(),
     onProbeLyricsProviders: (() -> Unit)? = null,
@@ -433,15 +442,43 @@ internal fun FullPlayer(
     )
     val haptics = LocalHapticFeedback.current
     val windowActive = rememberPlayerWindowActive()
-    var likeAnimationTrigger by remember(lyricsTrackKey(track)) { mutableIntStateOf(0) }
+    val ambientActive = com.lastwave.app.ui.common.LocalAmbientAnimationsActive.current
+    val reduceMotion = rememberPlayerReduceMotion()
+    val unlikeOverlayActive = isOpen && ambientActive && !reduceMotion
+    val trackKey = lyricsTrackKey(track)
+    val currentTrackKey by rememberUpdatedState(trackKey)
+    val currentUnlikeOverlayActive by rememberUpdatedState(unlikeOverlayActive)
+    var likeAnimationTrigger by remember(trackKey) { mutableIntStateOf(0) }
     val likeMotion = remember { PlayerLikeMotion() }
     val onArtworkLike = hapticClick(HapticFeedbackType.Confirm) {
         likeAnimationTrigger++
         onDoubleTapLike()
     }
     val onHeartClick = {
-        if (!isLiked) likeAnimationTrigger++
-        onToggleLiked()
+        val tappedTrackKey = currentTrackKey
+        onToggleLiked { liked ->
+            when (
+                resolveLikeToggleAnimation(
+                    liked = liked,
+                    sameTrack = currentTrackKey == tappedTrackKey,
+                    unlikeOverlayActive = currentUnlikeOverlayActive,
+                )
+            ) {
+                LikeToggleAnimation.IGNORE -> Unit
+                LikeToggleAnimation.LIKE -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    likeMotion.cancelUnlike()
+                    likeAnimationTrigger++
+                }
+                LikeToggleAnimation.UNLIKE -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                    likeMotion.triggerUnlike()
+                }
+                LikeToggleAnimation.NONE -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                }
+            }
+        }
     }
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
     val configuration = LocalConfiguration.current
@@ -525,11 +562,17 @@ internal fun FullPlayer(
     // Not keyed on the song: once it has faded out it stays hidden through skips and shows again on a tap.
     var headerControlsVisible by remember(currentTab) { mutableStateOf(true) }
     var headerControlsInteraction by remember(currentTab) { mutableIntStateOf(0) }
-    LaunchedEffect(isOpen, currentTab, headerControlsInteraction) {
+    val accessibilityManager = remember(textContext) {
+        textContext.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+    }
+    LaunchedEffect(isOpen, currentTab, state.isPlaying, headerControlsInteraction) {
         if (isOpen && currentTab == FullPlayerTab.NOW_PLAYING) {
             headerControlsVisible = true
-            delay(5_000L)
-            headerControlsVisible = false
+            // Keep header actions reachable for touch-exploration users.
+            if (accessibilityManager?.isTouchExplorationEnabled != true) {
+                delay(5_000L)
+                headerControlsVisible = false
+            }
         }
     }
     var showTrackMenu by remember(track.videoId, track.title) { mutableStateOf(false) }
@@ -620,7 +663,6 @@ internal fun FullPlayer(
     var showDj by remember { mutableStateOf(false) }
     var showAutoEq by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
-    val signalPath by player.signalPath.collectAsStateWithLifecycle()
     val usbDac by player.usbDacState.collectAsStateWithLifecycle()
     var isArtworkDragging by remember(track.videoId, track.title) { mutableStateOf(false) }
     var artworkDragX by remember(track.videoId, track.title) { mutableFloatStateOf(0f) }
@@ -633,18 +675,25 @@ internal fun FullPlayer(
     var lastLikeTapTimestamp by remember(track.videoId, track.title) { mutableLongStateOf(0L) }
     var seekResetJob by remember(track.videoId, track.title) { mutableStateOf<Job?>(null) }
     val coroutineScope = rememberCoroutineScope()
-    val shownArtworkX by animateFloatAsState(
-        targetValue = artworkDragX,
-        animationSpec = if (isArtworkDragging) snap() else ExpressiveMotion.spatialDefault(),
-        label = "fullPlayerArtworkX",
-    )
+    // Animatables fed by snapshotFlow, read only in graphicsLayer: animateFloatAsState
+    // read the drag target here, so every pointer move recomposed this whole player.
+    val artworkOffset = remember { Animatable(0f) }
+    val dismissOffset = remember { Animatable(0f) }
+    LaunchedEffect(track.videoId, track.title) {
+        launch {
+            snapshotFlow { artworkDragX to isArtworkDragging }.collectLatest { (x, dragging) ->
+                if (dragging) artworkOffset.snapTo(x) else artworkOffset.animateTo(x, ExpressiveMotion.spatialDefault())
+            }
+        }
+        snapshotFlow { dismissDragY to isDismissDragging }.collectLatest { (y, dragging) ->
+            if (dragging) dismissOffset.snapTo(y) else dismissOffset.animateTo(y, ExpressiveMotion.spatialSpring())
+        }
+    }
+    val shownArtworkX by artworkOffset.asState()
+    val shownDismissY by dismissOffset.asState()
+    val dismissPaused by remember { derivedStateOf { shownDismissY > 1f } }
     val swipeFx = remember { SwipeFx() }
     SwipeFxEffects(swipeFx, player, state, track)
-    val shownDismissY by animateFloatAsState(
-        targetValue = dismissDragY,
-        animationSpec = if (isDismissDragging) snap() else ExpressiveMotion.spatialSpring(),
-        label = "fullPlayerDismissY",
-    )
     // The host stops drawing the shell while the player covers it. After the finger
     // lifts the sheet is still offset while it springs back, so report until it lands.
     val sheetMoving by remember { derivedStateOf { isDismissDragging || shownDismissY > 0.5f } }
@@ -653,6 +702,12 @@ internal fun FullPlayer(
     // morph ends kept it too and left the player parked at the bottom.
     LaunchedEffect(isOpen) { if (isOpen) dismissDragY = 0f }
     val swipeThreshold = with(LocalDensity.current) { 88.dp.toPx() }
+    val dismissFlingVelocity = with(LocalDensity.current) { 650.dp.toPx() }
+    val latestOnDismissDragStart by rememberUpdatedState(onDismissDragStart)
+    val latestOnDismissDragDelta by rememberUpdatedState(onDismissDragDelta)
+    val latestOnDismissDragEnd by rememberUpdatedState(onDismissDragEnd)
+    val latestOnCollapse by rememberUpdatedState(onCollapse)
+    val latestOnTabChange by rememberUpdatedState(onTabChange)
 
     // Dominant cover-art color for the ambient background glow. Extracted
     // once per track through the shared Coil loader (normally a cache hit)
@@ -723,8 +778,10 @@ internal fun FullPlayer(
             useLegacyColors = true,
         )
     }
-    val artworkSeedHex = remember(ambientColor) {
-        String.format("#%06X", 0xFFFFFF and ambientColor.toArgb())
+    // The target colour, not the 700 ms animated one: keyed on that, the whole Material scheme
+    // was rebuilt on the main thread every frame after a song change (stutter opening the player).
+    val artworkSeedHex = remember(solidSeed) {
+        String.format("#%06X", 0xFFFFFF and solidSeed.toArgb())
     }
     val monetScheme = remember(nowPlayingMonetMode, nowPlayingMonetColorHex, artworkSeedHex, context) {
         when (nowPlayingMonetMode) {
@@ -810,46 +867,102 @@ internal fun FullPlayer(
     // Artwork and video are dimmed overlays; their raw palette cannot determine text contrast.
     val isThemeLight = solidBackgroundVisible && !isFullBleedVideo && solidSurface.luminance() > 0.5f
 
-    fun Modifier.playerVerticalSwipe(enabled: Boolean): Modifier = if (!enabled) this else pointerInput(track.videoId, track.title, currentTab) {
+    // The player paints its own surface edge to edge, so the system bar icons have to
+    // follow that surface instead of the app theme: in a light theme the theme's dark
+    // icons sat on dark artwork and vanished (#1011). playerForeground is the colour this
+    // screen already draws its own text in, so it is the honest signal. The theme owns the
+    // window write; this only states what the visible surface needs, which is why a theme
+    // update mid-track no longer reverts the icons.
+    DisposableEffect(playerForeground) {
+        SystemBarIconAppearance.darkIconsOverride.value = playerForeground.luminance() < 0.5f
+        onDispose { SystemBarIconAppearance.darkIconsOverride.value = null }
+    }
+
+    fun Modifier.playerVerticalSwipe(enabled: Boolean): Modifier = if (!enabled) this else pointerInput(track.videoId, track.title, currentTab, dismissFlingVelocity) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            val velocityTracker = VelocityTracker()
+            velocityTracker.addPointerInputChange(down)
+            var slopX = 0f
             var slopY = 0f
             var dragging = false
-            while (true) {
-                // Final pass: a child that scrolled with this move (the lyrics list)
-                // has consumed it by now, and then the gesture stays the child's.
-                val change = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) break
-                val dy = change.positionChange().y
-                if (!dragging) {
-                    if (change.isConsumed) return@awaitEachGesture
-                    slopY += dy
-                    if (abs(slopY) < viewConfiguration.touchSlop) continue
-                    dragging = true
-                    isDismissDragging = true
+            var drivingHostDismiss = false
+            var completed = false
+            val directDismissStart = latestOnDismissDragStart
+            val directDismissDelta = latestOnDismissDragDelta
+            val directDismissEnd = latestOnDismissDragEnd
+            val canDirectDismiss = currentTab != FullPlayerTab.QUEUE &&
+                directDismissStart != null && directDismissDelta != null && directDismissEnd != null
+            try {
+                while (true) {
+                    // Final pass: a child that scrolled with this move (the lyrics list)
+                    // has consumed it by now, and then the gesture stays the child's.
+                    val change = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: break
+                    velocityTracker.addPointerInputChange(change)
+                    if (!change.pressed) {
+                        completed = true
+                        break
+                    }
+                    val delta = change.positionChange()
+                    val dy = delta.y
+                    if (!dragging) {
+                        if (change.isConsumed) return@awaitEachGesture
+                        slopX += delta.x
+                        slopY += dy
+                        val touchSlop = viewConfiguration.touchSlop
+                        if (abs(slopX) < touchSlop && abs(slopY) < touchSlop) continue
+                        // Let horizontal gestures (e.g. artwork swipe) pass through untouched.
+                        if (abs(slopX) > abs(slopY)) return@awaitEachGesture
+                        dragging = true
+                        if (canDirectDismiss && slopY > 0f) {
+                            drivingHostDismiss = true
+                            directDismissStart?.invoke()
+                            val initialDelta = (slopY - touchSlop).coerceAtLeast(0f)
+                            if (initialDelta > 0f) directDismissDelta?.invoke(initialDelta)
+                            change.consume()
+                            continue
+                        }
+                        isDismissDragging = true
+                    }
+                    if (drivingHostDismiss) {
+                        directDismissDelta?.invoke(dy)
+                        change.consume()
+                    } else {
+                        val updatedDrag = if (currentTab != FullPlayerTab.NOW_PLAYING) {
+                            (dismissDragY + dy).coerceAtLeast(0f)
+                        } else {
+                            dismissDragY + dy
+                        }
+                        if (updatedDrag != dismissDragY) change.consume()
+                        dismissDragY = updatedDrag
+                    }
                 }
-                val updatedDrag = if (currentTab != FullPlayerTab.NOW_PLAYING) {
-                    (dismissDragY + dy).coerceAtLeast(0f)
-                } else {
-                    dismissDragY + dy
+            } finally {
+                if (drivingHostDismiss) {
+                    // Cancelled drags (e.g. track/tab change mid-gesture) must settle open without firing release actions.
+                    directDismissEnd?.invoke(if (completed) velocityTracker.calculateVelocity().y else 0f, completed)
+                } else if (dragging) {
+                    isDismissDragging = false
+                    var collapsing = false
+                    if (completed) {
+                        val velocityY = velocityTracker.calculateVelocity().y
+                        val fastDown = velocityY > dismissFlingVelocity
+                        when {
+                            currentTab == FullPlayerTab.QUEUE && (dismissDragY > swipeThreshold || (fastDown && dismissDragY > 0f)) ->
+                                latestOnTabChange(FullPlayerTab.NOW_PLAYING)
+                            currentTab == FullPlayerTab.NOW_PLAYING && dismissDragY < -swipeThreshold ->
+                                latestOnTabChange(FullPlayerTab.QUEUE)
+                            dismissDragY > swipeThreshold || (fastDown && dismissDragY > 0f) -> {
+                                collapsing = true
+                                latestOnCollapse()
+                            }
+                        }
+                    }
+                    // Collapsing keeps the dragged offset: the close morph carries
+                    // the player away from there instead of it springing back first.
+                    if (!collapsing) dismissDragY = 0f
                 }
-                if (updatedDrag != dismissDragY) change.consume()
-                dismissDragY = updatedDrag
             }
-            if (!dragging) return@awaitEachGesture
-            isDismissDragging = false
-            var collapsing = false
-            when {
-                currentTab == FullPlayerTab.QUEUE && dismissDragY > swipeThreshold -> onTabChange(FullPlayerTab.NOW_PLAYING)
-                currentTab == FullPlayerTab.NOW_PLAYING && dismissDragY < -swipeThreshold -> onTabChange(FullPlayerTab.QUEUE)
-                dismissDragY > swipeThreshold -> {
-                    collapsing = true
-                    onCollapse()
-                }
-            }
-            // Collapsing keeps the dragged offset: the close morph carries
-            // the player away from there instead of it springing back first.
-            if (!collapsing) dismissDragY = 0f
         }
     }
 
@@ -860,19 +973,25 @@ internal fun FullPlayer(
         isDeviceGlassCapable()
 
     if (videoFullscreenActive) {
-        BackHandler { isVideoFullscreen = false }
-        SupportPromptArtwork(Modifier.fillMaxSize(), accent = ambientColor) {
-        FullscreenLandscapeVideoStage(
-            track = track,
-            musicPlayer = player,
-            onMinimize = { isVideoFullscreen = false },
-            onCloseVideo = {
-                isVideoFullscreen = false
-                videoFullBleedOverride = null
-                syncedVideoVm.setVideoActive(false)
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+        PredictiveBackScreen(
+            enabled = isOpen,
+            backgroundColor = Color.Transparent,
+            resetKey = videoFullscreenActive,
+            onBack = { isVideoFullscreen = false },
+        ) {
+            SupportPromptArtwork(Modifier.fillMaxSize(), accent = ambientColor) {
+                FullscreenLandscapeVideoStage(
+                    track = track,
+                    musicPlayer = player,
+                    onMinimize = { isVideoFullscreen = false },
+                    onCloseVideo = {
+                        isVideoFullscreen = false
+                        videoFullBleedOverride = null
+                        syncedVideoVm.setVideoActive(false)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         return
     }
@@ -929,6 +1048,13 @@ internal fun FullPlayer(
             // down anywhere else (top header, art pane, empty state, controls)
             // navigates back / closes the player.
             .playerVerticalSwipe(enabled = true)
+            .onFocusChanged {
+                if (it.hasFocus && currentTab == FullPlayerTab.NOW_PLAYING) headerControlsInteraction++
+            }
+            .onPreviewKeyEvent {
+                if (currentTab == FullPlayerTab.NOW_PLAYING) headerControlsInteraction++
+                false
+            }
             .pointerInput(track.videoId, track.title, currentTab) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -984,14 +1110,24 @@ internal fun FullPlayer(
                 animationSpec = tween(320),
                 label = "playerLyricsArtBlur",
             )
-            val lyricsArtBlurModifier = Modifier.graphicsLayer {
-                val radius = 6.dp.toPx() * lyricsArtBlur.value
-                renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radius > 0.5f && heroBottomPx > heroTopPx) {
-                    lyricsAreaBlur(radius, heroTopPx, heroBottomPx, feather = 24.dp.toPx())
-                } else null
+            val lyricsAreaBlurCache = remember {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) LyricsAreaBlurCache() else null
+            }
+            val canvasAreaBlurCache = remember {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) LyricsAreaBlurCache() else null
+            }
+            val lyricsArtBlurModifier = remember(lyricsAreaBlurCache) {
+                Modifier.graphicsLayer {
+                    val radius = 6.dp.toPx() * lyricsArtBlur.value
+                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        lyricsAreaBlurCache?.get(radius, heroTopPx, heroBottomPx, feather = 24.dp.toPx())
+                    } else null
+                }
             }
 
-            // Keep the moving fluid outside glass capture so beats do not re-blur every control.
+            // Glass needs the artwork beneath the scrims to retain its colours.
+            // Capture only backgrounds; controls and live video remain siblings.
+            Box(Modifier.matchParentSize().liquidGlassSource(if (fullGlass) playerBackdrop else null)) {
             if (!mediaBackgroundVisible && !isMonetBg && !isMonetColorsBg && !isSolidBg) {
                 FluidArtworkBackground(
                     track = track,
@@ -1082,8 +1218,6 @@ internal fun FullPlayer(
                     }
                 )
             }
-            // Capture static/song-tinted backdrops; live video stays outside this layer.
-            Box(Modifier.matchParentSize().liquidGlassSource(if (fullGlass) playerBackdrop else null)) {
             if (mediaBackgroundVisible) {
                 PlayerArtwork(
                     track = track,
@@ -1237,7 +1371,7 @@ internal fun FullPlayer(
             if (canvasMotionVisible && !liveCanvasGradientBlur) {
                 CanvasMotionBackdrop(
                     source = canvasMotionSource,
-                    isPlaying = state.isPlaying && windowActive && shownDismissY <= 1f,
+                    isPlaying = state.isPlaying && windowActive && !dismissPaused,
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(Modifier.fillMaxSize().background(mediaContrast))
@@ -1296,14 +1430,14 @@ internal fun FullPlayer(
                             presentationAlpha = { heroAlpha },
                             onCoverChanged = { canvasCover = it },
                             onAspectRatioChanged = { canvasAspect = it },
-                            pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING,
+                            pausedForTransition = !isOpen || dismissPaused || currentTab != FullPlayerTab.NOW_PLAYING,
                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                 if (liveCanvasGradientBlur) {
                                     renderEffect = canvasGradientEffect
                                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                     val baseRadius = 28.dp.toPx()
                                     val extraRadius = 6.dp.toPx() * lyricsArtBlur.value
-                                    renderEffect = lyricsAreaBlur(
+                                    renderEffect = canvasAreaBlurCache?.get(
                                         radius = baseRadius + extraRadius,
                                         top = if (extraRadius > 0.5f && heroBottomPx > heroTopPx) heroTopPx else size.height * 0.48f,
                                         bottom = size.height * 1.5f,
@@ -1328,7 +1462,7 @@ internal fun FullPlayer(
                                 presentationAlpha = { heroAlpha },
                                 onCoverChanged = { canvasCover = it },
                                 onAspectRatioChanged = { canvasAspect = it },
-                                pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING,
+                                pausedForTransition = !isOpen || dismissPaused || currentTab != FullPlayerTab.NOW_PLAYING,
                                 modifier = Modifier.fillMaxSize().then(lyricsArtBlurModifier),
                             )
                         }
@@ -1444,6 +1578,22 @@ internal fun FullPlayer(
                         Modifier.height(58.dp)
                     } else Modifier,
                 )) {
+                if (!showHeader && currentTab == FullPlayerTab.NOW_PLAYING) {
+                    // Explicit focusable/clickable restore target so keyboard and switch-access
+                    // users can always bring back header actions after the 5s auto-hide.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .semantics { contentDescription = "Show player controls" }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { headerControlsInteraction++ },
+                            ),
+                    )
+                }
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showHeader,
                     enter = fadeIn(tween(200)) + expandVertically(tween(200)),
@@ -1683,8 +1833,9 @@ internal fun FullPlayer(
                     when (tab) {
                         FullPlayerTab.LYRICS -> {
                             PredictiveBackScreen(
-                                enabled = currentTab == FullPlayerTab.LYRICS,
+                                enabled = isOpen && currentTab == FullPlayerTab.LYRICS,
                                 backgroundColor = Color.Transparent,
+                                resetKey = currentTab to lyricsFullscreen,
                                 onBack = {
                                     if (lyricsFullscreen) {
                                         lyricsFullscreen = false
@@ -1709,7 +1860,7 @@ internal fun FullPlayer(
                                         canvas = if (showSleeveCanvas) activeCanvas ?: canvas else null,
                                         resolvedArtworkUrl = resolvedAmbientUrl,
                                         onDoubleTapLike = onArtworkLike,
-                                        shownDismissY = shownDismissY,
+                                        dismissPaused = dismissPaused,
                                         swipeThreshold = swipeThreshold,
                                         isVideoActive = isVideoActive,
                                         onCloseVideo = {
@@ -1815,8 +1966,9 @@ internal fun FullPlayer(
                                 }
                             }
                             PredictiveBackScreen(
-                                enabled = currentTab == FullPlayerTab.QUEUE,
+                                enabled = isOpen && currentTab == FullPlayerTab.QUEUE,
                                 backgroundColor = Color.Transparent,
+                                resetKey = currentTab,
                                 onBack = { onTabChange(FullPlayerTab.NOW_PLAYING) },
                             ) {
                                 QueuePanel(
@@ -1859,7 +2011,7 @@ internal fun FullPlayer(
                                     onToggleYouTubeLike = onToggleYouTubeLike,
                                     onOpenArtist = onOpenArtist,
                                     onTabChange = onTabChange,
-                                    shownDismissY = shownDismissY,
+                                    dismissPaused = dismissPaused,
                                     swipeThreshold = swipeThreshold,
                                     onOpenSignalPath = openBadge,
                                     autoMixUi = autoMixUi,
@@ -2133,7 +2285,7 @@ internal fun FullPlayer(
                                                     corner = 22.dp,
                                                     canvas = if (showSleeveCanvas) canvas else null,
                                                     isPlaying = state.isPlaying,
-                                                    pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING,
+                                                    pausedForTransition = !isOpen || dismissPaused || currentTab != FullPlayerTab.NOW_PLAYING,
                                                     onAspectRatioChanged = { canvasAspect = it },
                                                 )
                                                 }
@@ -2168,6 +2320,7 @@ internal fun FullPlayer(
                                                 lyricsOffsetMs = lyricsOffsetMs,
                                                 fontScale = playerLyricsUi.fontScale,
                                                 subLines = playerLyricsUi.subLines,
+                                                secondarySubLines = playerLyricsUi.secondarySubLines,
                                                 displayMode = playerLyricsUi.displayMode,
                                                 onRetry = onRetryLyrics,
                                                 modifier = Modifier.fillMaxSize(),
@@ -2409,7 +2562,7 @@ internal fun FullPlayer(
                                             ) {
                                                 if (!clean) PlayerLikeButton(
                                                     liked = isLiked,
-                                                    onClick = hapticClick(if (isLiked) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm, onHeartClick),
+                                                    onClick = onHeartClick,
                                                     size = 48.dp,
                                                 )
                                                 val lyricsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -2474,7 +2627,7 @@ internal fun FullPlayer(
                                     Spacer(Modifier.height(0.dp))
                                     if (!clean) AppleMusicQualityBadge(
                                         state = state,
-                                        signalPath = signalPath,
+                                        signalPathFlow = player.signalPath,
                                         isTranslucent = isControlsTranslucent || (showFullBleed && currentTab == FullPlayerTab.NOW_PLAYING),
                                         autoMixUi = autoMixUi,
                                         progressState = progressState,
@@ -2618,10 +2771,19 @@ internal fun FullPlayer(
         tracks = autoMixTracks,
     )
     if (showSignalPath) {
+        val signalPath by player.signalPath.collectAsStateWithLifecycle()
         val dac = usbDac.dac
         val internalAvailability by player.internalDirectAvailability.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { player.refreshInternalDirectAvailability() }
-        val canEngageUsb = dac != null && dac.hasUsbPeripheral && dac.usbPermissionGranted && !signalPath.usbExclusiveActive
+        val directUsbSelected = player.usesDirectUsbDriver
+        val platformUnsupportedReason = if (!directUsbSelected) {
+            player.platformBitPerfectUnsupportedReason()
+        } else {
+            null
+        }
+        val canSwitchToDirectUsb = platformUnsupportedReason != null && dac?.hasUsbPeripheral == true
+        // Offered whichever driver is selected: releasing the DAC deselects Direct USB, and this is the way back.
+        val canEngageUsb = !canSwitchToDirectUsb && dac != null && dac.hasUsbPeripheral && dac.usbPermissionGranted && !signalPath.usbExclusiveActive
         SignalPathDialog(
             report = signalPath,
             needsUsbPermission = dac != null && dac.hasUsbPeripheral && !dac.usbPermissionGranted,
@@ -2630,6 +2792,8 @@ internal fun FullPlayer(
             onDowngrade = player::downgradeCurrentToYoutube,
             onReleaseUsbAccess = if (signalPath.usbExclusiveActive) player::releaseExclusiveUsb else null,
             onEngageUsbAccess = if (canEngageUsb) player::engageExclusiveUsb else null,
+            platformBitPerfectUnsupportedReason = platformUnsupportedReason,
+            onSwitchToDirectUsb = if (canSwitchToDirectUsb) player::engageExclusiveUsb else null,
             internalAvailability = internalAvailability,
             internalEnabled = player.isInternalDirectPrefEnabled,
             internalUnderruns = if (signalPath.internalDirectActive) player.internalDirectUnderruns() else null,
@@ -2666,46 +2830,6 @@ internal fun FullPlayer(
     }
 }
 }
-}
-
-/** Blurs only the [top, bottom] band, feathered inside its edges, over the
- *  sharp source. One layer, so a canvas TextureView still plays under it. */
-@androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
-internal fun lyricsAreaBlur(radius: Float, top: Float, bottom: Float, feather: Float): androidx.compose.ui.graphics.RenderEffect {
-    val edge = (feather / (bottom - top)).coerceAtMost(0.5f)
-    return maskedArtworkBlur(
-        radius,
-        android.graphics.LinearGradient(
-            0f, top, 0f, bottom,
-            intArrayOf(0, android.graphics.Color.BLACK, android.graphics.Color.BLACK, 0),
-            floatArrayOf(0f, edge, 1f - edge, 1f),
-            android.graphics.Shader.TileMode.CLAMP,
-        ),
-    )
-}
-
-@androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
-private fun canvasGradientBlur(radius: Float, height: Float): androidx.compose.ui.graphics.RenderEffect =
-    maskedArtworkBlur(
-        radius,
-        // Keep the top clear and blend across the lower canvas, including behind
-        // the controls. A lyrics band plus bottom fade hid most of this blur.
-        android.graphics.LinearGradient(
-            0f, height * 0.20f, 0f, height * 0.65f,
-            android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK,
-            android.graphics.Shader.TileMode.CLAMP,
-        ),
-    )
-
-@androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
-private fun maskedArtworkBlur(radius: Float, mask: android.graphics.Shader): androidx.compose.ui.graphics.RenderEffect {
-    val band = android.graphics.RenderEffect.createShaderEffect(mask)
-    val blur = android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP)
-    val blurredBand = android.graphics.RenderEffect.createBlendModeEffect(blur, band, android.graphics.BlendMode.DST_IN)
-    // A zero offset is the untouched source: the sharp art around the band.
-    val sharp = android.graphics.RenderEffect.createOffsetEffect(0f, 0f)
-    return android.graphics.RenderEffect.createBlendModeEffect(sharp, blurredBand, android.graphics.BlendMode.SRC_OVER)
-        .asComposeRenderEffect()
 }
 
 /** How much of the full-screen cover shows at [t] (0 = top of the header zone, 1 = below it): an eased S-curve, so cover and fluid colours cross-fade without a visible edge. */

@@ -139,7 +139,7 @@ internal fun JellyTrackRow(
                     onDragEnd = {
                         if (swipeX.value >= swipeThreshold) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            player.playNextInOrder(track)
+                            player.queueAfterCurrent(track)
                             android.widget.Toast.makeText(context, "Plays next", android.widget.Toast.LENGTH_SHORT).show()
                         }
                         swipeScope.launch { swipeX.animateTo(0f) }

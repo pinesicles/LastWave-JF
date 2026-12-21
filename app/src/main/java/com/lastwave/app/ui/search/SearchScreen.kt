@@ -78,6 +78,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +87,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,6 +112,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.lastwave.app.data.search.SearchResultItem
 import com.lastwave.app.data.search.SearchTab
+import com.lastwave.app.ui.common.swipeToQueue
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
 import com.lastwave.app.ui.common.ExpressiveMotion
@@ -171,6 +175,7 @@ fun SearchScreen(
     // the overflow button keeps the full sheet.
     var miniTrayItem by remember { mutableStateOf<SearchResultItem?>(null) }
     val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
     var searchFocused by remember { mutableStateOf(false) }
     var keyboardWasVisible by remember { mutableStateOf(false) }
     val keyboardVisible = WindowInsets.isImeVisible
@@ -186,6 +191,18 @@ fun SearchScreen(
             if (!spokenQuery.isNullOrBlank()) {
                 viewModel.executeSearch(spokenQuery)
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            keyboardController?.hide()
+            focusManager.clearFocus()
         }
     }
 
@@ -255,6 +272,7 @@ fun SearchScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .focusRequester(focusRequester)
                             .onFocusChanged { searchFocused = it.isFocused },
                         decorationBox = { innerTextField ->
                             Row(
@@ -734,6 +752,13 @@ private fun TopResultCard(
             contentColor = cardContentColor,
         ),
         modifier = Modifier
+            .swipeToQueue(
+                if (tab == SearchTab.TRACKS || (tab == SearchTab.LOCAL && item.entityId?.startsWith("offline_playlist:") != true)) {
+                    { item.toPlayableTrack() }
+                } else {
+                    null
+                },
+            )
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .combinedClickable(
@@ -951,10 +976,10 @@ private fun buildHighlightedSuggestion(
 ): AnnotatedString {
     val q = query.trim()
     if (q.isEmpty()) return AnnotatedString(suggestion)
-    val lowerSug = suggestion.lowercase()
-    val lowerQ = q.lowercase()
-    val idx = lowerSug.indexOf(lowerQ)
-    if (idx < 0) return AnnotatedString(suggestion)
+    val idx = suggestion.indexOf(q, ignoreCase = true)
+    if (idx < 0 || idx >= suggestion.length) return AnnotatedString(suggestion)
+    // Unicode case-folding can change code-unit length, so clamp the match end.
+    val matchEnd = (idx + q.length).coerceAtMost(suggestion.length)
 
     return buildAnnotatedString {
         if (idx > 0) {
@@ -963,11 +988,11 @@ private fun buildHighlightedSuggestion(
             }
         }
         withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.Bold)) {
-            append(suggestion.substring(idx, idx + q.length))
+            append(suggestion.substring(idx, matchEnd))
         }
-        if (idx + q.length < suggestion.length) {
+        if (matchEnd < suggestion.length) {
             withStyle(SpanStyle(color = baseColor, fontWeight = FontWeight.SemiBold)) {
-                append(suggestion.substring(idx + q.length))
+                append(suggestion.substring(matchEnd))
             }
         }
     }
@@ -1030,6 +1055,13 @@ private fun SearchResultRow(
 ) {
     Row(
         modifier = modifier
+            .swipeToQueue(
+                if (tab == SearchTab.TRACKS || (tab == SearchTab.LOCAL && item.entityId?.startsWith("offline_playlist:") != true)) {
+                    { item.toPlayableTrack() }
+                } else {
+                    null
+                },
+            )
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = if (position == GroupPosition.TOP || position == GroupPosition.MIDDLE) GroupGap else 0.dp)
