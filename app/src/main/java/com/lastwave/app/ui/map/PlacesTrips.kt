@@ -6,7 +6,27 @@ import android.content.pm.PackageManager
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
+import com.lastwave.app.ui.library.OutsideActionSheet
+import com.lastwave.app.ui.library.SheetAction
+import kotlin.math.pow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -86,6 +106,12 @@ internal sealed interface MapPage {
     class Trip(val id: Long) : MapPage
 }
 
+/** A place or trip an options menu is about. */
+internal sealed interface MapTarget {
+    class P(val p: JwPlaces.Place) : MapTarget
+    class T(val t: JwTrips.Trip) : MapTarget
+}
+
 private val QUICK_LABELS = listOf("To work", "From work", "To store", "From store", "To home", "Commute", "Walk")
 private val SLOTS = listOf("Morning", "Afternoon", "Evening", "Night")
 
@@ -121,6 +147,78 @@ private fun pickDateTime(c: Context, initial: Long, onPicked: (Long) -> Unit) {
             onPicked(Calendar.getInstance().apply { set(y, m, d, hh, mm, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis)
         }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), AndroidDateFormat.is24HourFormat(c)).show()
     }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+}
+
+/**
+ * The hold menu for a place or trip, in the same sheet the app uses for cards. [onShow] is null where "show on map" makes no sense
+ * (the map itself). Hiding only removes it from the map; deleting removes it for good.
+ */
+@Composable
+internal fun ItemMenu(t: MapTarget, onClose: () -> Unit, onOpen: (MapPage) -> Unit, onShow: ((MapTarget) -> Unit)?, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var sheet by remember { mutableStateOf(true) }
+    var renaming by remember { mutableStateOf(false) }
+    val title = when (t) { is MapTarget.P -> t.p.label.ifBlank { "Unnamed place" }; is MapTarget.T -> t.t.label.ifBlank { "Unlabelled trip" } }
+    val hidden = when (t) { is MapTarget.P -> t.p.hidden; is MapTarget.T -> t.t.hidden }
+    val actions = buildList {
+        add(SheetAction(Icons.Filled.Place, "Open", "See what played here") { onOpen(when (t) { is MapTarget.P -> MapPage.Place(t.p.id); is MapTarget.T -> MapPage.Trip(t.t.id) }) })
+        if (onShow != null) add(SheetAction(Icons.Filled.Map, "Show on map", null) { onShow(t) })
+        add(SheetAction(Icons.Filled.Edit, "Rename", null) { renaming = true })
+        add(SheetAction(if (hidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, if (hidden) "Show on map" else "Remove from map", "Keeps it in the list") {
+            when (t) { is MapTarget.P -> JwPlaces.setHidden(context, t.p.id, !hidden); is MapTarget.T -> JwTrips.setHidden(context, t.t.id, !hidden) }; onChanged()
+        })
+        add(SheetAction(Icons.Filled.Delete, "Delete", null) {
+            when (t) { is MapTarget.P -> JwPlaces.remove(context, t.p.id); is MapTarget.T -> JwTrips.delete(context, t.t.id) }; onChanged()
+        })
+    }
+    if (sheet) OutsideActionSheet(
+        title = title, subtitle = if (t is MapTarget.T) tripSummary(t.t) else null, coverUrl = null, round = false, actions = actions, badge = null,
+        // The rename dialog outlives the sheet, so only report "closed" when it isn't about to open.
+        onDismiss = { sheet = false; if (!renaming) onClose() },
+    )
+    if (renaming) NameDialog(
+        "Rename", when (t) { is MapTarget.P -> t.p.label; is MapTarget.T -> t.t.label }, if (t is MapTarget.T) QUICK_LABELS else listOf("Home", "Work", "Uni"),
+        { v -> when (t) { is MapTarget.P -> JwPlaces.rename(context, t.p.id, v); is MapTarget.T -> JwTrips.rename(context, t.t.id, v) }; renaming = false; onChanged(); onClose() },
+        { renaming = false; onClose() },
+    )
+}
+
+/** A small still map of a place (one point) or a route (several), fitted to show all of it. */
+@Composable
+internal fun MiniMapCard(pts: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var w by remember { mutableIntStateOf(1) }
+    var h by remember { mutableIntStateOf(1) }
+    val xs = pts.map { wx(it.second) }; val ys = pts.map { wy(it.first) }
+    val cx = (xs.min() + xs.max()) / 2; val cy = (ys.min() + ys.max()) / 2
+    fun z(px: Int, span: Double) = if (span <= 1e-9) 15.0 else kotlin.math.ln(0.7 * px / (256.0 * span)) / kotlin.math.ln(2.0)
+    val zoom = minOf(z(w, xs.max() - xs.min()), z(h, ys.max() - ys.min())).coerceIn(2.0, 17.0)
+    val tz = kotlin.math.floor(zoom).toInt(); val ts = 256.0 * 2.0.pow(zoom - tz); val n = 1 shl tz
+    val left = cx * n - (w / 2.0) / ts; val top = cy * n - (h / 2.0) / ts
+    val wanted = buildList {
+        for (ty in kotlin.math.floor(top).toInt()..kotlin.math.floor(top + h / ts).toInt()) for (tx in kotlin.math.floor(left).toInt()..kotlin.math.floor(left + w / ts).toInt())
+            if (ty in 0 until n) add(Triple(tx, ty, MapSettings.url(context, tz, ((tx % n) + n) % n, ty)))
+    }
+    val tiles = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>() }
+    val urls = wanted.map { it.third }
+    LaunchedEffect(urls) { urls.filter { it !in tiles }.forEach { u -> launch { Tiles.get(context, u)?.let { tiles[u] = it } } } }
+    Box(modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Color(0xFFE8E4DC)).onSizeChanged { w = it.width.coerceAtLeast(1); h = it.height.coerceAtLeast(1) }) {
+        Canvas(Modifier.fillMaxSize()) {
+            wanted.forEach { (tx, ty, u) ->
+                val bmp = tiles[u] ?: return@forEach
+                drawImage(bmp, dstOffset = IntOffset(Math.round(((tx - left) * ts).toFloat()), Math.round(((ty - top) * ts).toFloat())), dstSize = IntSize(Math.ceil(ts).toInt() + 1, Math.ceil(ts).toInt() + 1))
+            }
+            val world = 256.0 * 2.0.pow(zoom)
+            val at = pts.map { Offset(((wx(it.second) - cx) * world + w / 2.0).toFloat(), ((wy(it.first) - cy) * world + h / 2.0).toFloat()) }
+            if (at.size > 1) {
+                val path = androidx.compose.ui.graphics.Path().apply { at.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
+                drawPath(path, androidx.compose.ui.graphics.Color(0xFF1E88E5), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                drawCircle(androidx.compose.ui.graphics.Color(0xFF43A047), 6.dp.toPx(), at.first())
+                drawCircle(androidx.compose.ui.graphics.Color(0xFFE53935), 6.dp.toPx(), at.last())
+            } else drawCircle(androidx.compose.ui.graphics.Color(0xFFE53935), 8.dp.toPx(), at.first())
+        }
+        Text(MapSettings.credit(context), Modifier.align(Alignment.BottomStart).padding(4.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f)).padding(horizontal = 4.dp), fontSize = 9.sp, color = androidx.compose.ui.graphics.Color.Black)
+    }
 }
 
 @Composable
@@ -207,6 +305,7 @@ internal fun PlacePage(id: Int, plays: List<MapPlay>, onBack: () -> Unit, onShow
     var renaming by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     Page(place.label.ifBlank { "Unnamed place" }, onBack) {
+        MiniMapCard(listOf(place.lat to place.lng), Modifier.padding(bottom = 8.dp))
         Text("${heard.size} plays · ${heard.map { it.title }.distinct().size} songs", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Actions {
             FilledTonalButton(onClick = { onShow(place) }) { Text("Show on map") }
@@ -241,6 +340,7 @@ internal fun TripPage(id: Long, onBack: () -> Unit, onShow: (JwTrips.Trip) -> Un
     var renaming by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     Page(t.label.ifBlank { "Unlabelled trip" }, onBack) {
+        MiniMapCard(t.pts.map { it.lat to it.lng }, Modifier.padding(bottom = 8.dp))
         Text(tripSummary(t), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QUICK_LABELS.forEach { l -> FilterChip(selected = t.label == l, onClick = { JwTrips.rename(context, t.id, l) }, label = { Text(l) }) }
@@ -266,52 +366,79 @@ internal fun TripPage(id: Long, onBack: () -> Unit, onShow: (JwTrips.Trip) -> Un
     if (renaming) NameDialog("Name this trip", t.label, QUICK_LABELS, { JwTrips.rename(context, id, it); renaming = false }, { renaming = false })
 }
 
-/** The list of everything: Places and Trips tabs, each with a create button, and a page per item. */
+/** The list of everything: Places and Trips tabs, each with a create button, and a page per item. Tap a row to unfold a map, hold for options. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun PlacesTripsHub(startOnTrips: Boolean, onClose: () -> Unit, onOpen: (MapPage) -> Unit, onNewPlace: () -> Unit) {
+internal fun PlacesTripsHub(startOnTrips: Boolean, onClose: () -> Unit, onOpen: (MapPage) -> Unit, onNewPlace: () -> Unit, onShow: (MapTarget) -> Unit) {
     val context = LocalContext.current
     var tab by remember { mutableIntStateOf(if (startOnTrips) 1 else 0) }
     var version by remember { mutableIntStateOf(0) }
     val places = remember(version, tab) { JwPlaces.all(context) }
     val trips by JwTrips.trips.collectAsState()
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { JwTrips.load(context) } }
+    var menu by remember { mutableStateOf<MapTarget?>(null) }
+    val rows = RowActions(onOpen, onShow) { menu = it }
     Page("Places & trips", onClose) {
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Places") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Trips") })
         }
-        if (tab == 0) PlacesTab(places, onOpen, onNewPlace) else TripsTab(trips, onOpen) { version++ }
+        if (tab == 0) PlacesTab(places, rows, onNewPlace) else TripsTab(trips, rows) { version++ }
     }
+    menu?.let { ItemMenu(it, onClose = { menu = null }, onOpen = onOpen, onShow = onShow, onChanged = { version++ }) }
 }
 
 @Composable
-private fun PlacesTab(places: List<JwPlaces.Place>, onOpen: (MapPage) -> Unit, onNewPlace: () -> Unit) {
+private fun PlacesTab(places: List<JwPlaces.Place>, rows: RowActions, onNewPlace: () -> Unit) {
     val named = places.filter { it.label.isNotBlank() }.sortedByDescending { it.visits }
     // Every spot you listened at becomes an unnamed place; only the repeated ones are worth listing.
     val unnamed = places.filter { it.label.isBlank() && it.visits >= 2 }.sortedByDescending { it.visits }
     var showUnnamed by remember { mutableStateOf(false) }
     Actions { FilledTonalButton(onClick = onNewPlace) { Text("New place") } }
     if (named.isEmpty()) Text("No named places yet. Create one here or hold your finger on the map.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    named.forEach { PlaceRow(it, onOpen) }
+    named.forEach { PlaceRow(it, rows) }
     if (unnamed.isNotEmpty()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { showUnnamed = !showUnnamed }, verticalAlignment = Alignment.CenterVertically) {
             Text("Unnamed places (${unnamed.size})", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             Icon(if (showUnnamed) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
         }
-        if (showUnnamed) unnamed.forEach { PlaceRow(it, onOpen) }
+        if (showUnnamed) unnamed.forEach { PlaceRow(it, rows) }
+    }
+}
+
+/** What list rows can do: open a page, fly to the item on the map, or open its hold menu. */
+private class RowActions(val open: (MapPage) -> Unit, val show: (MapTarget) -> Unit, val hold: (MapTarget) -> Unit)
+
+/** A row that unfolds a small map on tap and its options on hold; "Open" goes to the page. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UnfoldRow(
+    expanded: Boolean, onToggle: () -> Unit, target: MapTarget, page: MapPage, rows: RowActions, pts: List<Pair<Double, Double>>,
+    modifier: Modifier = Modifier, content: @Composable () -> Unit,
+) {
+    Column(modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).combinedClickable(onClick = onToggle, onLongClick = { rows.hold(target) }).padding(vertical = 8.dp)) { content() }
+        if (expanded) {
+            MiniMapCard(pts)
+            Actions {
+                FilledTonalButton(onClick = { rows.open(page) }) { Text("Open") }
+                TextButton(onClick = { rows.show(target) }) { Text("Show on big map") }
+            }
+        }
     }
 }
 
 @Composable
-private fun PlaceRow(p: JwPlaces.Place, onOpen: (MapPage) -> Unit) {
-    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onOpen(MapPage.Place(p.id)) }.padding(vertical = 8.dp)) {
+private fun PlaceRow(p: JwPlaces.Place, rows: RowActions) {
+    var open by remember { mutableStateOf(false) }
+    UnfoldRow(open, { open = !open }, MapTarget.P(p), MapPage.Place(p.id), rows, listOf(p.lat to p.lng)) {
         Text(p.label.ifBlank { "Unnamed place" }, fontWeight = FontWeight.Medium)
         Text("${p.visits} plays" + if (p.hidden) " · hidden on map" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun TripsTab(trips: List<JwTrips.Trip>, onOpen: (MapPage) -> Unit, onChanged: () -> Unit) {
+private fun TripsTab(trips: List<JwTrips.Trip>, rows: RowActions, onChanged: () -> Unit) {
     val context = LocalContext.current
     val player = LocalMusicPlayer.current
     val scope = rememberCoroutineScope()
@@ -372,13 +499,14 @@ private fun TripsTab(trips: List<JwTrips.Trip>, onOpen: (MapPage) -> Unit, onCha
             Icon(if (isOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = if (isOpen) "Collapse" else "Expand")
         }
         if (isOpen) list.sortedByDescending { it.start }.forEach { t ->
-            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onOpen(MapPage.Trip(t.id)) }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
+            var unfolded by remember(t.id) { mutableStateOf(false) }
+            UnfoldRow(unfolded, { unfolded = !unfolded }, MapTarget.T(t), MapPage.Trip(t.id), rows, t.pts.map { it.lat to it.lng }, Modifier.padding(start = 12.dp)) {
                 Text(tripSummary(t), style = MaterialTheme.typography.bodyMedium)
                 if (t.hidden) Text("Hidden on map", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
-    if (creating) NewTripDialog(onDismiss = { creating = false }, onCreated = { creating = false; onChanged(); onOpen(MapPage.Trip(it)) })
+    if (creating) NewTripDialog(onDismiss = { creating = false }, onCreated = { creating = false; onChanged(); rows.open(MapPage.Trip(it)) })
 }
 
 /** A trip you add yourself: a name, where it started and ended (named places) and when. Plays in that time window are matched to it. */

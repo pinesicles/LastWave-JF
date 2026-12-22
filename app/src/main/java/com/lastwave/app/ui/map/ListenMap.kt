@@ -147,12 +147,6 @@ fun ListenMapDialog(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpe
     }
 }
 
-/** What a long press on the map opened a menu for. */
-private sealed interface MapTarget {
-    class P(val p: JwPlaces.Place) : MapTarget
-    class T(val t: com.lastwave.app.data.trips.JwTrips.Trip) : MapTarget
-}
-
 private fun segDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
     val dx = bx - ax; val dy = by - ay
     val t = if (dx == 0f && dy == 0f) 0f else (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).coerceIn(0f, 1f)
@@ -193,7 +187,6 @@ private fun ListenMap(
     var showTrips by remember { mutableStateOf(true) }
     var focusTrip by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf<MapTarget?>(null) }
-    var renaming by remember { mutableStateOf<MapTarget?>(null) }
     var pinName by remember { mutableStateOf("") }
     var placesVersion by remember { mutableStateOf(0) }
     val placesNow = remember(placesVersion, stack, picking) { JwPlaces.all(context).filter { it.label.isNotBlank() && !it.hidden } }
@@ -416,45 +409,25 @@ private fun ListenMap(
             fun z(px: Int, span: Double) = if (span <= 1e-9) 16.0 else ln(0.6 * px / (256.0 * span)) / ln(2.0)
             zoom = minOf(z(w, xs.max() - xs.min()), z(h, ys.max() - ys.min())).coerceIn(2.0, 18.0)
         }
+        fun showOnMap(t: MapTarget) {
+            setStack(emptyList())
+            when (t) {
+                is MapTarget.P -> { showPlaces = true; placesVersion++; fit(listOf(wx(t.p.lng)), listOf(wy(t.p.lat))) }
+                is MapTarget.T -> {
+                    showTrips = true; focusTrip = t.t.id
+                    if (t.t.hidden) com.lastwave.app.data.trips.JwTrips.setHidden(context, t.t.id, false)
+                    fit(t.t.pts.map { wx(it.lng) }, t.t.pts.map { wy(it.lat) })
+                }
+            }
+        }
         when (val page = stack.lastOrNull()) {
             null -> Unit
-            is MapPage.Hub -> PlacesTripsHub(page.trips, onClose = { setStack(emptyList()) }, onOpen = { setStack(stack + it) }, onNewPlace = { setStack(emptyList()); pinName = ""; setPicking(true) })
-            is MapPage.Place -> PlacePage(page.id, plays.orEmpty(), onBack = { setStack(stack.dropLast(1)) }, onShow = { p ->
-                setStack(emptyList()); showPlaces = true; placesVersion++; fit(listOf(wx(p.lng)), listOf(wy(p.lat)))
-            })
-            is MapPage.Trip -> TripPage(page.id, onBack = { setStack(stack.dropLast(1)) }, onShow = { t ->
-                setStack(emptyList()); showTrips = true; focusTrip = t.id
-                if (t.hidden) com.lastwave.app.data.trips.JwTrips.setHidden(context, t.id, false)
-                fit(t.pts.map { wx(it.lng) }, t.pts.map { wy(it.lat) })
-            })
+            is MapPage.Hub -> PlacesTripsHub(page.trips, onClose = { setStack(emptyList()) }, onOpen = { setStack(stack + it) }, onNewPlace = { setStack(emptyList()); pinName = ""; setPicking(true) }, onShow = { showOnMap(it) })
+            is MapPage.Place -> PlacePage(page.id, plays.orEmpty(), onBack = { setStack(stack.dropLast(1)) }, onShow = { showOnMap(MapTarget.P(it)) })
+            is MapPage.Trip -> TripPage(page.id, onBack = { setStack(stack.dropLast(1)) }, onShow = { showOnMap(MapTarget.T(it)) })
         }
 
-        menu?.let { m ->
-            val name = when (m) { is MapTarget.P -> m.p.label; is MapTarget.T -> m.t.label.ifBlank { "Unlabelled trip" } }
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { menu = null },
-                title = { Text(name) },
-                text = {
-                    Column {
-                        listOf<Pair<String, () -> Unit>>(
-                            "Open" to { setStack(stack + when (m) { is MapTarget.P -> MapPage.Place(m.p.id); is MapTarget.T -> MapPage.Trip(m.t.id) }) },
-                            "Rename" to { renaming = m },
-                            "Remove from map" to { when (m) { is MapTarget.P -> { JwPlaces.setHidden(context, m.p.id, true); placesVersion++ }; is MapTarget.T -> com.lastwave.app.data.trips.JwTrips.setHidden(context, m.t.id, true) } },
-                            "Delete" to { when (m) { is MapTarget.P -> { JwPlaces.remove(context, m.p.id); placesVersion++ }; is MapTarget.T -> com.lastwave.app.data.trips.JwTrips.delete(context, m.t.id) } },
-                        ).forEach { (l, act) -> TextButton(onClick = { menu = null; act() }, modifier = Modifier.fillMaxWidth()) { Text(l) } }
-                    }
-                },
-                confirmButton = {},
-                dismissButton = { TextButton(onClick = { menu = null }) { Text("Cancel") } },
-            )
-        }
-        renaming?.let { m ->
-            NameDialog(
-                "Rename", when (m) { is MapTarget.P -> m.p.label; is MapTarget.T -> m.t.label }, emptyList(),
-                { v -> when (m) { is MapTarget.P -> { JwPlaces.rename(context, m.p.id, v); placesVersion++ }; is MapTarget.T -> com.lastwave.app.data.trips.JwTrips.rename(context, m.t.id, v) }; renaming = null },
-                { renaming = null },
-            )
-        }
+        menu?.let { m -> ItemMenu(m, onClose = { menu = null }, onOpen = { setStack(stack + it) }, onShow = null, onChanged = { placesVersion++ }) }
     }
 }
 
