@@ -150,7 +150,6 @@ fun LibraryScreen(
     active: Boolean = true,
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenFeedPlaylist: (String) -> Unit = {},
-    onOpenGenerator: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(key = "library-${mode.name}"),
@@ -217,9 +216,9 @@ fun LibraryScreen(
             sessionState is LibrarySession.Loading -> CenteredProgress()
             signedIn != null && detail != null ->
                 DetailPage(signedIn.session, detail!!, viewModel, Modifier.fillMaxSize(), applyStatusBar = !embedded)
-            embedded -> LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist, onOpenGenerator)
+            embedded -> LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist)
             else -> LibraryPage(
-                viewModel, tab, signedIn, onOpenPlaylist, onOpenFeedPlaylist, onOpenGenerator,
+                viewModel, tab, signedIn, onOpenPlaylist, onOpenFeedPlaylist,
                 onOpenSettings, onOpenDownloads, onCreatePlaylist = { createWith = emptyList() },
                 onImportPlaylist = { showImport = true },
             )
@@ -240,7 +239,6 @@ private fun LibraryPage(
     signedIn: LibrarySession.SignedIn?,
     onOpenPlaylist: (Long) -> Unit,
     onOpenFeedPlaylist: (String) -> Unit,
-    onOpenGenerator: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
     onCreatePlaylist: () -> Unit,
@@ -305,7 +303,7 @@ private fun LibraryPage(
                 } else {
                     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
                     JellyPullRefresh(refreshing, { if (tab != LibraryTab.PHONE) viewModel.refresh() }) {
-                        LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist, onOpenGenerator)
+                        LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist)
                     }
                 }
             }
@@ -320,14 +318,12 @@ private fun LibraryBody(
     viewModel: LibraryViewModel,
     onOpenPlaylist: (Long) -> Unit,
     onOpenFeedPlaylist: (String) -> Unit,
-    onOpenGenerator: () -> Unit,
 ) {
     when {
         tab == LibraryTab.PHONE -> Box(Modifier.fillMaxSize().padding(top = LocalTopInset.current)) {
             PlaylistScreen(
                 onOpenPlaylist = onOpenPlaylist,
                 onOpenFeedPlaylist = onOpenFeedPlaylist,
-                onOpenGenerator = onOpenGenerator,
                 showHeader = false,
             )
         }

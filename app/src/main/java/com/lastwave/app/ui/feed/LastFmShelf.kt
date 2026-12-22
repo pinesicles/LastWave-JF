@@ -59,6 +59,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import com.lastwave.app.data.taste.TasteEngine
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -66,7 +67,7 @@ import org.json.JSONObject
 class LastFmShelfViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val generate: GenerateRepository,
-    private val session: SessionPreferences,
+    private val history: com.lastwave.app.data.stats.PlayHistory,
     private val search: SearchRepository,
 ) : ViewModel() {
     private val prefs = context.getSharedPreferences("jw_lastfm_shelf", Context.MODE_PRIVATE)
@@ -81,15 +82,13 @@ class LastFmShelfViewModel @Inject constructor(
             .takeIf { it.isNotEmpty() }
     }.getOrNull()
 
-    /** Needs your Last.fm API key and account (Settings → Integrations). Rebuilt at most every 12 hours. */
+    /** Rebuilt at most every 12 hours. */
     fun load() {
         if (loaded) return
-        val s = session.currentSession
-        if (s.apiKey.isBlank() || s.username.isBlank() || s.username.equals("Guest User", true)) return
         loaded = true
         viewModelScope.launch {
             cached()?.let { _recs.value = it; return@launch }
-            val found = try { build(s.username) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+            val found = try { build() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
             if (found.isEmpty()) { loaded = false; return@launch }
             _recs.value = found
             val a = JSONArray()
@@ -98,23 +97,15 @@ class LastFmShelfViewModel @Inject constructor(
         }
     }
 
-    private fun names(el: kotlinx.serialization.json.JsonElement?): List<String> =
-        GenerateJson.asObjectList(el).mapNotNull { (it["name"] as? JsonPrimitive)?.contentOrNull }
-
-    /** Artists similar to ones you've played lately, each with their most popular song. */
-    private suspend fun build(user: String): List<ListenBrainzClient.Rec> = withContext(Dispatchers.IO) {
-        val top = names(generate.call(mapOf("method" to "user.gettopartists", "user" to user, "period" to "3month", "limit" to "20"))["topartists"]?.let { (it as? JsonObject)?.get("artist") })
-        if (top.isEmpty()) return@withContext emptyList()
+    /** Artists similar to ones you've played lately, each with a song of theirs. Built from your own play history, so no Last.fm key is needed. */
+    private suspend fun build(): List<ListenBrainzClient.Rec> = withContext(Dispatchers.IO) {
+        val top = history.since(System.currentTimeMillis() - 90L * 86_400_000L)
+            .groupBy { TasteEngine.artistsOf(it.artist).firstOrNull() ?: it.artist }
+            .entries.sortedByDescending { it.value.size }.take(20).map { it.key }
         val known = top.map { it.lowercase() }.toSet()
-        val similar = LinkedHashSet<String>()
-        for (a in top.shuffled().take(4)) {
-            val sim = names((generate.call(mapOf("method" to "artist.getsimilar", "artist" to a, "limit" to "8"))["similarartists"] as? JsonObject)?.get("artist"))
-            similar += sim.filter { it.lowercase() !in known }
-        }
-        similar.shuffled().take(14).mapNotNull { artist ->
-            val t = names((generate.call(mapOf("method" to "artist.gettoptracks", "artist" to artist, "limit" to "1"))["toptracks"] as? JsonObject)?.get("track")).firstOrNull()
-            t?.let { ListenBrainzClient.Rec(it, artist, null, null) }
-        }
+        top.shuffled().take(4).flatMap { runCatching { generate.fetchSimilarArtistTracks(it, 6) }.getOrDefault(emptyList()) }
+            .filter { it.artist.lowercase() !in known }.distinctBy { it.artist.lowercase() }.take(14)
+            .map { ListenBrainzClient.Rec(it.name, it.artist, null, null) }
     }
 
     suspend fun resolve(rec: ListenBrainzClient.Rec): PlayableTrack? = try {
