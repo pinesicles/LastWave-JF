@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  */
 object JwTrips {
     class Pt(val lat: Double, val lng: Double, val ts: Long)
-    class Trip(val id: Long, val label: String, val pts: List<Pt>) {
+    class Trip(val id: Long, val label: String, val pts: List<Pt>, val hidden: Boolean = false) {
         val start get() = pts.first().ts
         val end get() = pts.last().ts
         val metres: Double get() = pts.zipWithNext { a, b -> dist(a, b) }.sum()
@@ -48,7 +48,7 @@ object JwTrips {
             val a = JSONArray(file(c).readText())
             (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
                 val p = o.getJSONArray("pts")
-                Trip(o.getLong("id"), o.optString("label"), (0 until p.length()).map { p.getJSONArray(it) }.map { Pt(it.getDouble(0), it.getDouble(1), it.getLong(2)) })
+                Trip(o.getLong("id"), o.optString("label"), (0 until p.length()).map { p.getJSONArray(it) }.map { Pt(it.getDouble(0), it.getDouble(1), it.getLong(2)) }, o.optBoolean("hidden"))
             }
         }.getOrDefault(emptyList())
     }
@@ -56,13 +56,23 @@ object JwTrips {
     private fun save(c: Context) {
         val a = JSONArray()
         _trips.value.forEach { t ->
-            a.put(JSONObject().put("id", t.id).put("label", t.label).put("pts", JSONArray().also { p -> t.pts.forEach { p.put(JSONArray().put(it.lat).put(it.lng).put(it.ts)) } }))
+            a.put(JSONObject().put("id", t.id).put("label", t.label).put("hidden", t.hidden).put("pts", JSONArray().also { p -> t.pts.forEach { p.put(JSONArray().put(it.lat).put(it.lng).put(it.ts)) } }))
         }
         runCatching { file(c).writeText(a.toString()) }
     }
 
     @Synchronized fun rename(c: Context, id: Long, label: String) {
-        _trips.value = _trips.value.map { if (it.id == id) Trip(id, label.trim(), it.pts) else it }; save(c)
+        _trips.value = _trips.value.map { if (it.id == id) Trip(id, label.trim(), it.pts, it.hidden) else it }; save(c)
+    }
+    @Synchronized fun setHidden(c: Context, id: Long, hidden: Boolean) {
+        _trips.value = _trips.value.map { if (it.id == id) Trip(id, it.label, it.pts, hidden) else it }; save(c)
+    }
+
+    /** A trip entered by hand: a straight line between two points over the given times, which is all plays need to be matched to it. */
+    @Synchronized fun create(c: Context, label: String, from: Pt, to: Pt): Trip {
+        load(c)
+        val t = Trip(generateSequence(from.ts) { it + 1 }.first { id -> _trips.value.none { it.id == id } }, label.trim(), listOf(from, to))
+        _trips.value = _trips.value + t; save(c); return t
     }
     @Synchronized fun deleteAll(c: Context) { _trips.value = emptyList(); save(c) }
     @Synchronized fun delete(c: Context, id: Long) { _trips.value = _trips.value.filter { it.id != id }; save(c) }

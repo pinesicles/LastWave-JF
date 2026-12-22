@@ -7,6 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,13 +136,35 @@ internal fun wy(lat: Double): Double {
 
 @Composable
 fun ListenMapDialog(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String, String) -> Unit, startOnTrips: Boolean = false) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { ListenMap(onDismiss, onOpenArtist, onOpenAlbum, startOnTrips) }
+    var stack by remember { mutableStateOf(if (startOnTrips) listOf<MapPage>(MapPage.Hub(true)) else emptyList()) }
+    var picking by remember { mutableStateOf(false) }
+    // Back closes the top page or cancels placing a pin before it closes the map.
+    val back = { if (picking) picking = false else if (stack.isNotEmpty()) stack = stack.dropLast(1) else onDismiss() }
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            ListenMap(onDismiss, onOpenArtist, onOpenAlbum, stack, { stack = it }, picking, { picking = it })
+        }
     }
 }
 
+/** What a long press on the map opened a menu for. */
+private sealed interface MapTarget {
+    class P(val p: JwPlaces.Place) : MapTarget
+    class T(val t: com.lastwave.app.data.trips.JwTrips.Trip) : MapTarget
+}
+
+private fun segDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+    val dx = bx - ax; val dy = by - ay
+    val t = if (dx == 0f && dy == 0f) 0f else (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).coerceIn(0f, 1f)
+    return kotlin.math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String, String) -> Unit, startOnTrips: Boolean) {
+private fun ListenMap(
+    onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onOpenAlbum: (String, String) -> Unit,
+    stack: List<MapPage>, setStack: (List<MapPage>) -> Unit, picking: Boolean, setPicking: (Boolean) -> Unit,
+) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -162,8 +187,16 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
     var cluster by remember { mutableStateOf<List<MapPlay>?>(null) }
     var track by remember { mutableStateOf<MapPlay?>(null) }
     val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
-    var tripsMode by remember { mutableStateOf(startOnTrips) }
-    var tripId by remember { mutableStateOf<Long?>(null) }
+    val stackNow by androidx.compose.runtime.rememberUpdatedState(stack)
+    var showPlays by remember { mutableStateOf(true) }
+    var showPlaces by remember { mutableStateOf(true) }
+    var showTrips by remember { mutableStateOf(true) }
+    var focusTrip by remember { mutableStateOf<Long?>(null) }
+    var menu by remember { mutableStateOf<MapTarget?>(null) }
+    var renaming by remember { mutableStateOf<MapTarget?>(null) }
+    var pinName by remember { mutableStateOf("") }
+    var placesVersion by remember { mutableStateOf(0) }
+    val placesNow = remember(placesVersion, stack, picking) { JwPlaces.all(context).filter { it.label.isNotBlank() && !it.hidden } }
     val trips by com.lastwave.app.data.trips.JwTrips.trips.collectAsState()
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { com.lastwave.app.data.trips.JwTrips.load(context) } }
 
@@ -214,6 +247,32 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
                 cfy = (py - (centroid.y + pan.y - h / 2.0) / nw).coerceIn(0.0, 1.0)
                 zoom = nz
             }
+        }.pointerInput(Unit) {
+            // Routes aren't composables, so taps are matched to the nearest one within ~22 dp.
+            fun tripAt(o: Offset): com.lastwave.app.data.trips.JwTrips.Trip? {
+                if (!showTrips) return null
+                val world = 256.0 * 2.0.pow(zoom)
+                fun sx(lng: Double) = ((wx(lng) - cfx) * world + w / 2.0).toFloat()
+                fun sy(lat: Double) = ((wy(lat) - cfy) * world + h / 2.0).toFloat()
+                val reach = 22.dp.toPx()
+                return trips.filter { !it.hidden }.mapNotNull { t ->
+                    val d = t.pts.zipWithNext { a, b -> segDist(o.x, o.y, sx(a.lng), sy(a.lat), sx(b.lng), sy(b.lat)) }.minOrNull()
+                    d?.takeIf { it < reach }?.let { t to it }
+                }.minByOrNull { it.second }?.first
+            }
+            detectTapGestures(
+                onTap = { o -> tripAt(o)?.let { setStack(stackNow + MapPage.Trip(it.id)) } },
+                onLongPress = { o ->
+                    val t = tripAt(o)
+                    if (t != null) menu = MapTarget.T(t)
+                    else {
+                        // Empty ground: centre on it and offer to put a place there.
+                        val world = 256.0 * 2.0.pow(zoom)
+                        cfx += (o.x - w / 2.0) / world; cfy = (cfy + (o.y - h / 2.0) / world).coerceIn(0.0, 1.0)
+                        pinName = ""; setPicking(true)
+                    }
+                },
+            )
         }) {
         Canvas(Modifier.fillMaxSize()) {
             wanted.forEach { t ->
@@ -222,9 +281,9 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
                 drawImage(bmp, dstOffset = IntOffset(Math.round(sx), Math.round(sy)), dstSize = IntSize(Math.ceil(ts).toInt() + 1, Math.ceil(ts).toInt() + 1))
             }
         }
-        if (tripsMode) Canvas(Modifier.fillMaxSize()) {
-            trips.forEach { t ->
-                val on = t.id == tripId
+        if (showTrips) Canvas(Modifier.fillMaxSize()) {
+            trips.filter { !it.hidden }.forEach { t ->
+                val on = t.id == focusTrip
                 val path = androidx.compose.ui.graphics.Path()
                 t.pts.forEachIndexed { i, p ->
                     val x = ((wx(p.lng) - cfx) * worldPx + w / 2.0).toFloat(); val y = ((wy(p.lat) - cfy) * worldPx + h / 2.0).toFloat()
@@ -234,7 +293,7 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (on) 6.dp else 4.dp).toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
             }
         }
-        if (!tripsMode) clusters.forEach { c ->
+        if (showPlays) clusters.forEach { c ->
             val cover = c.plays.firstOrNull { !it.artwork.isNullOrBlank() }?.artwork
             val half = with(density) { 26.dp.toPx() }.toInt()
             Box(
@@ -250,10 +309,34 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
             }
         }
 
-        Row(Modifier.statusBarsPadding().padding(8.dp).align(Alignment.TopStart).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (tripsMode) "Trips" else "Where you listen", fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = { tripsMode = !tripsMode; tripId = null; cluster = null; track = null }) { Text(if (tripsMode) "Plays" else "Trips") }
+        if (showPlaces) placesNow.forEach { p ->
+            val x = ((wx(p.lng) - cfx) * worldPx + w / 2.0).toInt(); val y = ((wy(p.lat) - cfy) * worldPx + h / 2.0).toInt()
+            if (x < -200 || y < -200 || x > w + 200 || y > h + 200) return@forEach
+            val half = with(density) { 24.dp.toPx() }.toInt()
+            Box(
+                Modifier.offset { IntOffset(x - half, y - half) }.size(48.dp)
+                    .combinedClickable(onClick = { setStack(stack + MapPage.Place(p.id)) }, onLongClick = { menu = MapTarget.P(p) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer).border(2.dp, MaterialTheme.colorScheme.tertiary, CircleShape), contentAlignment = Alignment.Center) { Text("📍", fontSize = 16.sp) }
+                Text(
+                    p.label, Modifier.align(Alignment.BottomCenter).wrapContentWidth(unbounded = true).offset(y = 16.dp).clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                )
+            }
+        }
+
+        Column(Modifier.statusBarsPadding().padding(8.dp).align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Map", fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = { setStack(listOf(MapPage.Hub(false))) }) { Text("Places & trips") }
             TextButton(onClick = onDismiss) { Text("Close") }
+        }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(Triple("Plays", showPlays, { v: Boolean -> showPlays = v }), Triple("Places", showPlaces, { v: Boolean -> showPlaces = v }), Triple("Trips", showTrips, { v: Boolean -> showTrips = v }))
+                    .forEach { (l, on, set) -> androidx.compose.material3.FilterChip(selected = on, onClick = { set(!on); cluster = null; track = null }, label = { Text(l) }) }
+            }
         }
         Column(Modifier.align(Alignment.CenterEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("+" to 1.0, "−" to -1.0).forEach { (l, d) ->
@@ -261,25 +344,11 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
             }
         }
         Text(MapSettings.credit(context), fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color.White.copy(alpha = 0.7f)).padding(horizontal = 4.dp), color = Color.Black)
-        if (!tripsMode && plays != null && plays!!.isEmpty()) Surface(Modifier.align(Alignment.Center).padding(32.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        if (showPlays && plays != null && plays!!.isEmpty()) Surface(Modifier.align(Alignment.Center).padding(32.dp), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text("No located plays yet. Turn on \"Where you listen\" in Settings > What it learned, and plays from then on appear here.", Modifier.padding(20.dp))
         }
 
-        if (tripsMode) com.lastwave.app.ui.map.TripsPanel(
-            tripId,
-            onSelect = { t ->
-                tripId = t?.id
-                if (t != null) {
-                    // Fit the trip: centre on its bounding box and zoom until it spans about 60% of the view.
-                    val xs = t.pts.map { wx(it.lng) }; val ys = t.pts.map { wy(it.lat) }
-                    cfx = (xs.min() + xs.max()) / 2; cfy = (ys.min() + ys.max()) / 2
-                    fun fit(px: Int, span: Double) = if (span <= 1e-9) 18.0 else ln(0.6 * px / (256.0 * span)) / ln(2.0)
-                    zoom = minOf(fit(w, xs.max() - xs.min()), fit(h, ys.max() - ys.min())).coerceIn(2.0, 18.0)
-                }
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-        val sheetPlays = if (tripsMode) null else cluster
+        val sheetPlays = cluster
         if (sheetPlays != null) Surface(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 380.dp).navigationBarsPadding(),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
@@ -318,6 +387,73 @@ private fun ListenMap(onDismiss: () -> Unit, onOpenArtist: (String) -> Unit, onO
                         else musicPlayer.playQueue(listOf(t), 0, "Map")
                     }
                 })
+        }
+
+        // Placing a pin: the cross-hair is the map centre, so drag the map until it sits where the place is.
+        if (picking) {
+            Text("📍", Modifier.align(Alignment.Center).offset(y = (-14).dp), fontSize = 28.sp)
+            Surface(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(12.dp), shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = pinName, onValueChange = { pinName = it }, label = { Text("Name this place") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(enabled = pinName.isNotBlank(), onClick = {
+                            val lat = Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(PI * (1 - 2 * cfy))))
+                            val p = JwPlaces.add(context, lat, cfx * 360.0 - 180.0, pinName)
+                            setPicking(false); placesVersion++; setStack(listOf(MapPage.Place(p.id)))
+                        }) { Text("Save place") }
+                        TextButton(onClick = { setPicking(false) }) { Text("Cancel") }
+                    }
+                }
+            }
+        }
+
+        // Pages open over the map; "Show on map" drops them and flies to the item.
+        fun fit(xs: List<Double>, ys: List<Double>) {
+            cfx = (xs.min() + xs.max()) / 2; cfy = (ys.min() + ys.max()) / 2
+            fun z(px: Int, span: Double) = if (span <= 1e-9) 16.0 else ln(0.6 * px / (256.0 * span)) / ln(2.0)
+            zoom = minOf(z(w, xs.max() - xs.min()), z(h, ys.max() - ys.min())).coerceIn(2.0, 18.0)
+        }
+        when (val page = stack.lastOrNull()) {
+            null -> Unit
+            is MapPage.Hub -> PlacesTripsHub(page.trips, onClose = { setStack(emptyList()) }, onOpen = { setStack(stack + it) }, onNewPlace = { setStack(emptyList()); pinName = ""; setPicking(true) })
+            is MapPage.Place -> PlacePage(page.id, plays.orEmpty(), onBack = { setStack(stack.dropLast(1)) }, onShow = { p ->
+                setStack(emptyList()); showPlaces = true; placesVersion++; fit(listOf(wx(p.lng)), listOf(wy(p.lat)))
+            })
+            is MapPage.Trip -> TripPage(page.id, onBack = { setStack(stack.dropLast(1)) }, onShow = { t ->
+                setStack(emptyList()); showTrips = true; focusTrip = t.id
+                if (t.hidden) com.lastwave.app.data.trips.JwTrips.setHidden(context, t.id, false)
+                fit(t.pts.map { wx(it.lng) }, t.pts.map { wy(it.lat) })
+            })
+        }
+
+        menu?.let { m ->
+            val name = when (m) { is MapTarget.P -> m.p.label; is MapTarget.T -> m.t.label.ifBlank { "Unlabelled trip" } }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { menu = null },
+                title = { Text(name) },
+                text = {
+                    Column {
+                        listOf<Pair<String, () -> Unit>>(
+                            "Open" to { setStack(stack + when (m) { is MapTarget.P -> MapPage.Place(m.p.id); is MapTarget.T -> MapPage.Trip(m.t.id) }) },
+                            "Rename" to { renaming = m },
+                            "Remove from map" to { when (m) { is MapTarget.P -> { JwPlaces.setHidden(context, m.p.id, true); placesVersion++ }; is MapTarget.T -> com.lastwave.app.data.trips.JwTrips.setHidden(context, m.t.id, true) } },
+                            "Delete" to { when (m) { is MapTarget.P -> { JwPlaces.remove(context, m.p.id); placesVersion++ }; is MapTarget.T -> com.lastwave.app.data.trips.JwTrips.delete(context, m.t.id) } },
+                        ).forEach { (l, act) -> TextButton(onClick = { menu = null; act() }, modifier = Modifier.fillMaxWidth()) { Text(l) } }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { menu = null }) { Text("Cancel") } },
+            )
+        }
+        renaming?.let { m ->
+            NameDialog(
+                "Rename", when (m) { is MapTarget.P -> m.p.label; is MapTarget.T -> m.t.label }, emptyList(),
+                { v -> when (m) { is MapTarget.P -> { JwPlaces.rename(context, m.p.id, v); placesVersion++ }; is MapTarget.T -> com.lastwave.app.data.trips.JwTrips.rename(context, m.t.id, v) }; renaming = null },
+                { renaming = null },
+            )
         }
     }
 }

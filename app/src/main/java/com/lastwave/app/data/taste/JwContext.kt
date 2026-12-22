@@ -125,18 +125,18 @@ object JwContext {
 
 /** Places you listen at: plays near each other are one place; frequent ones can be named (Home, Work...). Kept on the phone. */
 object JwPlaces {
-    class Place(val id: Int, var lat: Double, var lng: Double, var label: String, var visits: Int)
+    class Place(val id: Int, var lat: Double, var lng: Double, var label: String, var visits: Int, var hidden: Boolean = false)
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("jw_places", Context.MODE_PRIVATE)
 
     @Synchronized
     fun all(c: Context): List<Place> = runCatching {
         val a = JSONArray(prefs(c).getString("list", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Place(it.getInt("id"), it.getDouble("lat"), it.getDouble("lng"), it.optString("label"), it.optInt("visits")) }
+        (0 until a.length()).map { a.getJSONObject(it) }.map { Place(it.getInt("id"), it.getDouble("lat"), it.getDouble("lng"), it.optString("label"), it.optInt("visits"), it.optBoolean("hidden")) }
     }.getOrDefault(emptyList())
 
     private fun save(c: Context, l: List<Place>) {
-        val a = JSONArray(); l.forEach { a.put(JSONObject().put("id", it.id).put("lat", it.lat).put("lng", it.lng).put("label", it.label).put("visits", it.visits)) }
+        val a = JSONArray(); l.forEach { a.put(JSONObject().put("id", it.id).put("lat", it.lat).put("lng", it.lng).put("label", it.label).put("visits", it.visits).put("hidden", it.hidden)) }
         prefs(c).edit().putString("list", a.toString()).apply()
     }
 
@@ -156,6 +156,17 @@ object JwPlaces {
         save(c, l)
         return p
     }
+
+    /** Within the radius that [assign] treats as the same place. */
+    fun inside(p: Place, lat: Double, lng: Double) = metres(p.lat, p.lng, lat, lng) < 350.0
+
+    /** A place the user made by hand. Later plays within 350 m are assigned to it like any other. */
+    @Synchronized fun add(c: Context, lat: Double, lng: Double, label: String): Place {
+        val l = all(c).toMutableList()
+        val p = Place((l.maxOfOrNull { it.id } ?: 0) + 1, lat, lng, label.trim(), 0).also { l += it }
+        save(c, l); return p
+    }
+    @Synchronized fun setHidden(c: Context, id: Int, hidden: Boolean) { val l = all(c); l.firstOrNull { it.id == id }?.hidden = hidden; save(c, l) }
 
     @Synchronized fun rename(c: Context, id: Int, label: String) { val l = all(c); l.firstOrNull { it.id == id }?.label = label.trim(); save(c, l) }
     @Synchronized fun remove(c: Context, id: Int) { save(c, all(c).filter { it.id != id }) }

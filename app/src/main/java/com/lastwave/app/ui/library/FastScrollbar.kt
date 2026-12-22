@@ -55,7 +55,8 @@ internal fun FastScrollbar(state: LazyListState, modifier: Modifier = Modifier) 
         val first = state.firstVisibleItemIndex
         val info = state.layoutInfo.visibleItemsInfo.firstOrNull()
         val within = if (info != null && info.size > 0) (-info.offset / info.size.toFloat()).coerceIn(0f, 1f) else 0f
-        val fraction = ((first + within) / range).coerceIn(0f, 1f)
+        // The visible row count changes while scrolling, so the formula alone stops short of the end: pin the thumb there.
+        val fraction = if (!state.canScrollForward) 1f else ((first + within) / range).coerceIn(0f, 1f)
         Box(
             Modifier
                 .align(Alignment.TopEnd)
@@ -74,7 +75,8 @@ internal fun FastScrollbar(state: LazyListState, modifier: Modifier = Modifier) 
                 ) { change, _ ->
                     change.consume()
                     val f = ((change.position.y - thumbPx / 2) / (trackPx - thumbPx)).coerceIn(0f, 1f)
-                    scope.launch { state.scrollToItem((f * range).toInt().coerceIn(0, total - 1)) }
+                    // The bottom of the track is the last item (the list clamps there), not "total minus visible", which varies with row heights.
+                    scope.launch { state.scrollToItem(if (f >= 0.97f) total - 1 else (f * range).toInt().coerceIn(0, total - 1)) }
                 }
             },
         )
