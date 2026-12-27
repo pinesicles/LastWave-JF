@@ -741,6 +741,11 @@ class LibraryViewModel @Inject constructor(
 
     val wifiOnly: StateFlow<Boolean> = downloads.wifiOnly.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val publicFolder: StateFlow<Boolean> = downloads.publicFolder
+    fun setPublicFolder(on: Boolean) = downloads.setPublicFolder(on)
+    /** Moves finished downloads to match the setting; returns how many moved. */
+    suspend fun moveDownloads(toPublic: Boolean): Int = downloads.relocate(toPublic)
+
     fun setWifiOnly(on: Boolean) {
         viewModelScope.launch { downloads.setWifiOnly(on) }
     }

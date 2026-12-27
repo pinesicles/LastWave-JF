@@ -45,7 +45,10 @@ class JellyLyrics @Inject constructor(
     private val misses = java.util.Collections.synchronizedSet(HashSet<String>())
 
     private fun cacheFile(id: String) = File(File(context.cacheDir, "jf-lyrics"), "$id.lrc")
-    private fun sidecar(audio: File) = File(audio.parentFile, audio.nameWithoutExtension + ".lrc")
+    // Files in the shared Music folder can't get a new neighbour from here, so their lyrics are kept privately.
+    private fun sidecar(audio: File) =
+        if (audio.path.startsWith(context.getExternalFilesDir(null)?.path ?: "\u0000") || audio.path.startsWith(context.filesDir.path)) File(audio.parentFile, audio.nameWithoutExtension + ".lrc")
+        else File(File(context.filesDir, "jf-sidecar"), "${audio.path.hashCode()}.lrc")
 
     /** Path of an `.lrc` file for [track], or null when nothing was found (LastWave's providers take over). */
     suspend fun pathFor(track: PlayableTrack): String? = withContext(Dispatchers.IO) {
@@ -69,6 +72,7 @@ class JellyLyrics @Inject constructor(
     /** Called after a download finishes so the lyrics are saved next to the song. */
     suspend fun saveSidecar(t: JfTrackEntity, audio: File) = withContext(Dispatchers.IO) {
         val dest = sidecar(audio)
+        dest.parentFile?.mkdirs()
         if (dest.length() > 0) return@withContext
         val text = resolve(t.itemId, t.title, t.artist, t.album, t.durationMs, audio) ?: return@withContext
         dest.writeText(text)

@@ -1,8 +1,11 @@
 package com.lastwave.app.data.jellyfin.download
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -25,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -119,6 +123,90 @@ class JellyDownloads @Inject constructor(
     // ---- storage layout ----
 
     private fun root() = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir, "JellyWave")
+
+    // ---- where finished songs live ----
+
+    private val storagePrefs by lazy { context.getSharedPreferences("jw_storage", Context.MODE_PRIVATE) }
+
+    /**
+     * True: finished songs go to the phone's `Music/JellyWave/<Jellyfin|YouTube>/<Artist>/<Album>` folder, which survives an
+     * uninstall. False: private app storage, which is removed with the app. Covers and partial downloads always stay private.
+     */
+    val publicFolder = MutableStateFlow(storagePrefs.getBoolean("public", false))
+    fun setPublicFolder(on: Boolean) { storagePrefs.edit().putBoolean("public", on).apply(); publicFolder.value = on }
+
+    private fun isPrivate(path: String) = path.startsWith(root().path)
+
+    private fun mimeOf(name: String): String? = when (name.substringAfterLast('.').lowercase()) {
+        "flac" -> "audio/flac"; "mp3" -> "audio/mpeg"; "m4a", "mp4", "aac" -> "audio/mp4"; "ogg", "opus", "oga" -> "audio/ogg"
+        "wav" -> "audio/x-wav"; else -> null
+    }
+
+    /** Writing into shared storage is only allowed through MediaStore on Android 10+, so the song is copied in as a new audio row. */
+    private fun savePublic(src: File, source: String, artist: String, album: String?, name: String): File? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        // MediaStore renames files whose extension doesn't match the type, so unknown formats stay private rather than get mangled.
+        val mime = mimeOf(name) ?: return null
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/JellyWave/$source/${safe(artist)}/${safe(album ?: "Singles")}")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        return try {
+            resolver.openOutputStream(uri)!!.use { o -> src.inputStream().use { it.copyTo(o) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val path = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            path?.let(::File)?.takeIf { it.length() == src.length() } ?: run { resolver.delete(uri, null, null); null }
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
+    /** Moves the finished [temp] file to its final home; if the Music folder can't be used the song stays private instead of failing. */
+    private fun place(temp: File, privateTarget: File, source: String, artist: String, album: String?, name: String, toPublic: Boolean = publicFolder.value): File {
+        if (toPublic) savePublic(temp, source, artist, album, name)?.let { temp.delete(); return it }
+        if (temp.path != privateTarget.path) {
+            privateTarget.parentFile?.mkdirs()
+            if (privateTarget.exists()) privateTarget.delete()
+            if (!temp.renameTo(privateTarget)) { temp.copyTo(privateTarget, true); temp.delete() }
+        }
+        return privateTarget
+    }
+
+    /** Deletes a finished song; in the Music folder that goes through MediaStore so its row disappears too. */
+    private fun deleteFile(path: String) {
+        if (!isPrivate(path)) runCatching { context.contentResolver.delete(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "${MediaStore.MediaColumns.DATA}=?", arrayOf(path)) }
+        File(path).delete()
+    }
+
+    /** Moves every finished song to the chosen place (after the setting changed). Returns how many moved. */
+    suspend fun relocate(toPublic: Boolean): Int = withContext(Dispatchers.IO) {
+        var moved = 0
+        downloadedEntities().forEach { t ->
+            val path = t.filePath ?: return@forEach
+            val src = File(path)
+            if (isPrivate(path) == !toPublic || !src.exists()) return@forEach
+            val yt = t.itemId.startsWith(YT_PREFIX)
+            val tmp = File(context.cacheDir, "relocate.tmp")
+            runCatching {
+                src.copyTo(tmp, true)
+                val priv = if (yt) File(File(root(), "YouTube"), safe("${t.artist} - ${t.title}") + "." + src.extension) else trackFile(t)
+                val out = place(
+                    tmp, priv, if (yt) "YouTube" else "Jellyfin", if (yt) t.artist else (t.albumArtist ?: t.artist), t.album,
+                    if (yt) safe(t.title) + "." + src.extension else priv.name, toPublic,
+                )
+                dao.markDone(t.itemId, out.absolutePath, out.length())
+                deleteFile(path)
+                moved++
+            }
+            tmp.delete()
+        }
+        moved
+    }
     /** A new cover was uploaded: if a downloaded copy exists, replace it so the old one doesn't win after a restart. */
     fun replaceCover(id: String, bytes: ByteArray) {
         val f = coverFile(id)
@@ -301,11 +389,11 @@ class JellyDownloads @Inject constructor(
         dao.orphans().forEach { t ->
             t.filePath?.let { path ->
                 val f = File(path)
-                f.delete()
+                deleteFile(path)
                 File(path + ".part").delete()
                 File(f.parentFile, f.nameWithoutExtension + ".lrc").delete()
-                // Tidy up empty album/artist folders.
-                var dir = f.parentFile
+                // Tidy up empty album/artist folders (only in private storage; the Music folder is left as it is).
+                var dir = f.parentFile.takeIf { isPrivate(path) }
                 repeat(2) {
                     if (dir != null && dir!!.exists() && dir!!.list().isNullOrEmpty() && dir != root()) {
                         dir!!.delete()
@@ -422,7 +510,8 @@ class JellyDownloads @Inject constructor(
         dest.parentFile?.mkdirs()
         src.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
         if (dest.length() == 0L) { dest.delete(); throw JellyfinException("Couldn't save the song") }
-        dao.markDone(t.itemId, dest.absolutePath, dest.length())
+        val out = place(dest, dest, "YouTube", t.artist, t.album, safe(t.title) + "." + ext)
+        dao.markDone(t.itemId, out.absolutePath, out.length())
         // The copy now lives with the playlist; remove the separate one unless a LastWave playlist is using it.
         if (!inLastWavePlaylist(t.title, t.artist)) runCatching { tdm.deleteDownloadedTrack(row) }
     }
@@ -523,10 +612,9 @@ class JellyDownloads @Inject constructor(
             part.delete()
             throw JellyfinException("Download was incomplete, will retry")
         }
-        if (file.exists()) file.delete()
-        if (!part.renameTo(file)) throw JellyfinException("Couldn't save the file")
-        dao.markDone(t.itemId, file.absolutePath, file.length())
-        runCatching { lyrics.saveSidecar(t, file) }
+        val out = try { place(part, file, "Jellyfin", t.albumArtist ?: t.artist, t.album, file.name) } catch (e: Exception) { throw JellyfinException("Couldn't save the file") }
+        dao.markDone(t.itemId, out.absolutePath, out.length())
+        runCatching { lyrics.saveSidecar(t, out) }
         // One cover per album, shared by all its songs.
         t.albumId?.let { albumId ->
             if (!coverFile(albumId).exists()) runCatching { saveCover(session, albumId, null) }

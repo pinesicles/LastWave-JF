@@ -422,6 +422,35 @@ private fun JellyfinTabContent(session: JellyfinSession, tab: LibraryTab, viewMo
     }
 }
 
+/** Choose between private app storage and the phone's Music/JellyWave folder; the second survives an uninstall. */
+@Composable
+private fun DownloadLocation(viewModel: LibraryViewModel) {
+    val inMusic by viewModel.publicFolder.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var moving by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Text("Save downloads", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.FilterChip(selected = !inMusic, onClick = { viewModel.setPublicFolder(false) }, label = { Text("In the app") })
+            androidx.compose.material3.FilterChip(selected = inMusic, onClick = { viewModel.setPublicFolder(true) }, label = { Text("Music folder") })
+        }
+        Text(
+            if (inMusic) "Saved to Music/JellyWave/Jellyfin or YouTube, then artist and album. Kept if the app is uninstalled."
+            else "Kept inside the app and removed with it. Uses no extra permissions.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+        )
+        androidx.compose.material3.TextButton(enabled = !moving, onClick = {
+            moving = true
+            scope.launch {
+                val n = viewModel.moveDownloads(inMusic)
+                moving = false
+                android.widget.Toast.makeText(context, if (n == 0) "Nothing to move" else "Moved $n song${if (n == 1) "" else "s"}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }) { Text(if (moving) "Moving…" else if (inMusic) "Move existing downloads to the Music folder" else "Move existing downloads into the app") }
+    }
+}
+
 @Composable
 private fun DownloadedGrid(session: JellyfinSession, viewModel: LibraryViewModel) {
     val collections by viewModel.downloadedCollections.collectAsStateWithLifecycle()
@@ -448,6 +477,7 @@ private fun DownloadedGrid(session: JellyfinSession, viewModel: LibraryViewModel
                 androidx.compose.material3.Switch(checked = wifiOnly, onCheckedChange = viewModel::setWifiOnly)
             }
         }
+        item(key = "where", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { DownloadLocation(viewModel) }
         if (collections.isEmpty()) {
             item(key = "empty", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 Text(

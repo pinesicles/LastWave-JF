@@ -166,9 +166,10 @@ private fun ListenMap(
     val plays by produceState<List<MapPlay>?>(null) { value = withContext(Dispatchers.IO) { TasteHook.get(context)?.mapPlays().orEmpty() } }
     // Plays made during a trip sit on its route instead of showing as loose dots.
     val tripsNow by com.lastwave.app.data.trips.JwTrips.trips.collectAsState()
-    val spots = remember(plays, tripsNow) {
+    val regularNow = remember(tripsNow) { com.lastwave.app.data.trips.Regular.trips(tripsNow) }
+    val spots = remember(plays, regularNow) {
         val m = HashMap<String, Spot>()
-        plays.orEmpty().filter { p -> tripsNow.none { p.ts in (it.start - 60_000L)..(it.end + 60_000L) } }.forEach { p -> m.getOrPut("${p.lat},${p.lng}") { Spot(wx(p.lng), wy(p.lat)) }.plays.add(p) }
+        plays.orEmpty().filter { p -> regularNow.none { p.ts in (it.start - 60_000L)..(it.end + 60_000L) } }.forEach { p -> m.getOrPut("${p.lat},${p.lng}") { Spot(wx(p.lng), wy(p.lat)) }.plays.add(p) }
         m.values.toList()
     }
     val titleOf = remember(plays) { plays.orEmpty().associate { it.key to it.title } }
@@ -189,8 +190,13 @@ private fun ListenMap(
     var menu by remember { mutableStateOf<MapTarget?>(null) }
     var pinName by remember { mutableStateOf("") }
     var placesVersion by remember { mutableStateOf(0) }
-    val placesNow = remember(placesVersion, stack, picking) { JwPlaces.all(context).filter { it.label.isNotBlank() && !it.hidden } }
+    // Only regular places (or ones you named) get a pin; a one-off spot is just a dot.
+    val placesNow by produceState(emptyList<JwPlaces.Place>(), plays, placesVersion, stack, picking) {
+        value = withContext(Dispatchers.Default) { com.lastwave.app.data.trips.Regular.places(JwPlaces.all(context), plays.orEmpty()).map { it.place }.filter { !it.hidden } }
+    }
     val trips by com.lastwave.app.data.trips.JwTrips.trips.collectAsState()
+    val regularTrips = remember(trips) { com.lastwave.app.data.trips.Regular.trips(trips) }
+    val routesNow = remember(trips) { com.lastwave.app.data.trips.Regular.routes(trips) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { com.lastwave.app.data.trips.JwTrips.load(context) } }
 
     LaunchedEffect(plays) {
@@ -248,16 +254,17 @@ private fun ListenMap(
                 fun sx(lng: Double) = ((wx(lng) - cfx) * world + w / 2.0).toFloat()
                 fun sy(lat: Double) = ((wy(lat) - cfy) * world + h / 2.0).toFloat()
                 val reach = 22.dp.toPx()
-                return trips.filter { !it.hidden }.mapNotNull { t ->
+                return regularTrips.filter { !it.hidden }.mapNotNull { t ->
                     val d = t.pts.zipWithNext { a, b -> segDist(o.x, o.y, sx(a.lng), sy(a.lat), sx(b.lng), sy(b.lat)) }.minOrNull()
                     d?.takeIf { it < reach }?.let { t to it }
                 }.minByOrNull { it.second }?.first
             }
             detectTapGestures(
-                onTap = { o -> tripAt(o)?.let { setStack(stackNow + MapPage.Trip(it.id)) } },
+                onTap = { o -> tripAt(o)?.let { setStack(stackNow + MapPage.Route(it.id)) } },
                 onLongPress = { o ->
                     val t = tripAt(o)
-                    if (t != null) menu = MapTarget.T(t)
+                    val route = t?.let { x -> routesNow.firstOrNull { r -> r.trips.any { it.id == x.id } } }
+                    if (route != null) menu = MapTarget.R(route)
                     else {
                         // Empty ground: centre on it and offer to put a place there.
                         val world = 256.0 * 2.0.pow(zoom)
@@ -275,7 +282,7 @@ private fun ListenMap(
             }
         }
         if (showTrips) Canvas(Modifier.fillMaxSize()) {
-            trips.filter { !it.hidden }.forEach { t ->
+            regularTrips.filter { !it.hidden }.forEach { t ->
                 val on = t.id == focusTrip
                 val path = androidx.compose.ui.graphics.Path()
                 t.pts.forEachIndexed { i, p ->
@@ -311,8 +318,8 @@ private fun ListenMap(
                     .combinedClickable(onClick = { setStack(stack + MapPage.Place(p.id)) }, onLongClick = { menu = MapTarget.P(p) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer).border(2.dp, MaterialTheme.colorScheme.tertiary, CircleShape), contentAlignment = Alignment.Center) { Text("📍", fontSize = 16.sp) }
-                Text(
+                Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer).border(2.dp, MaterialTheme.colorScheme.tertiary, CircleShape), contentAlignment = Alignment.Center) { Text(placeEmoji(p.label), fontSize = 16.sp) }
+                if (p.label.isNotBlank()) Text(
                     p.label, Modifier.align(Alignment.BottomCenter).wrapContentWidth(unbounded = true).offset(y = 16.dp).clip(RoundedCornerShape(8.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)).padding(horizontal = 6.dp, vertical = 1.dp),
                     fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
@@ -413,18 +420,21 @@ private fun ListenMap(
             setStack(emptyList())
             when (t) {
                 is MapTarget.P -> { showPlaces = true; placesVersion++; fit(listOf(wx(t.p.lng)), listOf(wy(t.p.lat))) }
-                is MapTarget.T -> {
-                    showTrips = true; focusTrip = t.t.id
-                    if (t.t.hidden) com.lastwave.app.data.trips.JwTrips.setHidden(context, t.t.id, false)
-                    fit(t.t.pts.map { wx(it.lng) }, t.t.pts.map { wy(it.lat) })
+                is MapTarget.R -> {
+                    showTrips = true; focusTrip = null
+                    t.r.trips.filter { it.hidden }.forEach { com.lastwave.app.data.trips.JwTrips.setHidden(context, it.id, false) }
+                    fit(t.r.trips.flatMap { it.pts }.map { wx(it.lng) }, t.r.trips.flatMap { it.pts }.map { wy(it.lat) })
                 }
             }
         }
         when (val page = stack.lastOrNull()) {
             null -> Unit
-            is MapPage.Hub -> PlacesTripsHub(page.trips, onClose = { setStack(emptyList()) }, onOpen = { setStack(stack + it) }, onNewPlace = { setStack(emptyList()); pinName = ""; setPicking(true) }, onShow = { showOnMap(it) })
+            is MapPage.Hub -> PlacesTripsHub(page.trips, plays.orEmpty(), onClose = { setStack(emptyList()) }, onOpen = { setStack(stack + it) }, onNewPlace = { setStack(emptyList()); pinName = ""; setPicking(true) }, onShow = { showOnMap(it) })
             is MapPage.Place -> PlacePage(page.id, plays.orEmpty(), onBack = { setStack(stack.dropLast(1)) }, onShow = { showOnMap(MapTarget.P(it)) })
-            is MapPage.Trip -> TripPage(page.id, onBack = { setStack(stack.dropLast(1)) }, onShow = { showOnMap(MapTarget.T(it)) })
+            is MapPage.Route -> RoutePage(page.id, onBack = { setStack(stack.dropLast(1)) }, onOpen = { setStack(stack + it) }, onShow = { showOnMap(MapTarget.R(it)) })
+            is MapPage.Trip -> TripPage(page.id, onBack = { setStack(stack.dropLast(1)) }, onShow = { t ->
+                routesNow.firstOrNull { r -> r.trips.any { it.id == t.id } }?.let { showOnMap(MapTarget.R(it)) }
+            })
         }
 
         menu?.let { m -> ItemMenu(m, onClose = { menu = null }, onOpen = { setStack(stack + it) }, onShow = null, onChanged = { placesVersion++ }) }

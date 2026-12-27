@@ -66,6 +66,7 @@ import coil.compose.AsyncImage
 import com.lastwave.app.data.taste.JwPlaces
 import com.lastwave.app.data.taste.TasteHook
 import com.lastwave.app.data.trips.JwTrips
+import com.lastwave.app.data.trips.Regular
 import com.lastwave.app.data.trips.TripMusic
 import com.lastwave.app.ui.home.ArtistAlbumNavBridgeHome
 import com.lastwave.app.ui.player.LocalMusicPlayer
@@ -86,7 +87,10 @@ private const val MINI_ZOOM = 14
 private fun load(context: Context): CardData {
     val plays = TasteHook.get(context)?.mapPlays().orEmpty()
     val spots = JwPlaces.all(context)
-    val places = plays.filter { it.place != null }.groupBy { it.place!! }.map { (id, l) ->
+    // Only places you named or keep coming back to; a single song somewhere once isn't a "place".
+    val places = plays.filter { it.place != null }.groupBy { it.place!! }.filter { (id, l) ->
+        spots.firstOrNull { it.id == id }?.label?.isNotBlank() == true || l.map { Regular.dayStart(it.ts) }.distinct().size >= Regular.MIN_PLACE_DAYS
+    }.map { (id, l) ->
         val spot = spots.firstOrNull { it.id == id }
         val cover = l.groupBy { it.key }.maxByOrNull { it.value.size }?.value?.firstNotNullOfOrNull { it.artwork }
         PlaceStat(spot?.label?.takeIf { it.isNotBlank() }.orEmpty(), l.size, cover, spot?.lat, spot?.lng)
@@ -101,7 +105,7 @@ private fun load(context: Context): CardData {
     return CardData(here?.latitude ?: last?.lat, here?.longitude ?: last?.lng, plays.size, places)
 }
 
-private fun placeEmoji(label: String): String {
+internal fun placeEmoji(label: String): String {
     val l = label.lowercase()
     return when {
         "home" in l -> "🏠"; "work" in l || "office" in l -> "💼"; "gym" in l -> "💪"; "uni" in l || "school" in l || "campus" in l -> "🎓"
@@ -109,7 +113,7 @@ private fun placeEmoji(label: String): String {
     }
 }
 
-private fun tripEmoji(t: JwTrips.Trip): String {
+internal fun tripEmoji(t: JwTrips.Trip): String {
     val mps = t.metres / ((t.end - t.start) / 1000.0).coerceAtLeast(1.0)
     return if (mps > 5.5) "🚗" else if (mps > 2.2) "🚲" else "🚶"
 }
@@ -127,7 +131,8 @@ fun HomeMapCard(modifier: Modifier = Modifier) {
     val data by produceState<CardData?>(null) { value = withContext(Dispatchers.IO) { load(context) } }
     val trips by JwTrips.trips.collectAsState()
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { JwTrips.load(context) } }
-    val latest = remember(trips) { trips.sortedByDescending { it.start }.take(3) }
+    // The latest run of each regular route (one-off drives are left out).
+    val latest = remember(trips) { Regular.routes(trips).filter { !it.hidden }.take(3).map { it.first } }
 
     if (open) ListenMapDialog(
         onDismiss = { open = false },
