@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -734,6 +735,15 @@ class LibraryViewModel @Inject constructor(
 
     val downloadedCollections: StateFlow<List<JfCollectionEntity>> =
         downloads.collections.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Every finished song, including ones in no album or playlist (cable copies). */
+    val downloadedSongs: StateFlow<List<PlayableTrack>> = downloads.trackStates
+        .map { repository.downloadedTracks().sortedBy { it.title.lowercase() } }
+        .flowOn(kotlinx.coroutines.Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Null when the library index hasn't been synced yet. */
+    suspend fun scanLibrary() = downloads.scan()
+
     val downloadProgress: StateFlow<Map<String, CollectionProgress>> =
         downloads.progress.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 

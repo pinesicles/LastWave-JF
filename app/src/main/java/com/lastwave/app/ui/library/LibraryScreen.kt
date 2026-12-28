@@ -41,6 +41,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.Arrangement
 import com.lastwave.app.ui.common.HeaderActionIcon
 import com.lastwave.app.ui.common.ExpressiveHeader
@@ -451,37 +453,140 @@ private fun DownloadLocation(viewModel: LibraryViewModel) {
     }
 }
 
+private enum class DlSection(val label: String) { TRACKS("Tracks"), ALBUMS("Albums"), PLAYLISTS("Playlists") }
+
+/** Downloads home: settings, a scan for music copied over by cable, and Tracks / Albums / Playlists pages. */
 @Composable
 private fun DownloadedGrid(session: JellyfinSession, viewModel: LibraryViewModel) {
+    var section by rememberSaveable { mutableStateOf<DlSection?>(null) }
+    BackHandler(section != null) { section = null }
+    when (val s = section) {
+        null -> DownloadedHub(viewModel) { section = it }
+        DlSection.TRACKS -> DownloadedTracks(viewModel) { section = null }
+        else -> DownloadedCollections(session, viewModel, if (s == DlSection.ALBUMS) COLLECTION_ALBUM else COLLECTION_PLAYLIST, s.label) { section = null }
+    }
+}
+
+@Composable
+private fun DownloadedHub(viewModel: LibraryViewModel, open: (DlSection) -> Unit) {
     val collections by viewModel.downloadedCollections.collectAsStateWithLifecycle()
-    val progress by viewModel.downloadProgress.collectAsStateWithLifecycle()
+    val songs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
     val wifiOnly by viewModel.wifiOnly.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var scanning by remember { mutableStateOf(false) }
+    fun scan() {
+        scanning = true
+        scope.launch {
+            val r = viewModel.scanLibrary()
+            scanning = false
+            Toast.makeText(
+                context,
+                when {
+                    r == null -> "Sync your library with the server once first, so there is something to match"
+                    r.tracks == 0 && r.collections == 0 -> "Nothing new found"
+                    else -> "Found ${r.tracks} song${if (r.tracks == 1) "" else "s"}, marked ${r.collections} album/playlist${if (r.collections == 1) "" else "s"} as downloaded"
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+    val perm = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+    // Scan even when refused: songs from the YouTube side can still be matched without the permission.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scan() }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
+            .padding(top = LocalTopInset.current, bottom = FloatingNavDefaults.contentBottomPadding(), start = 12.dp, end = 12.dp),
+    ) {
+        listOf(
+            Triple(DlSection.TRACKS, songs.size, "songs"),
+            Triple(DlSection.ALBUMS, collections.count { it.type == COLLECTION_ALBUM }, "albums"),
+            Triple(DlSection.PLAYLISTS, collections.count { it.type == COLLECTION_PLAYLIST }, "playlists"),
+        ).forEach { (s, n, noun) ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { open(s) }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(s.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("$n $noun", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp)) {
+            Text("Copied music over a cable?", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Scan finds songs on this phone that match your server's library and marks them available, with no server needed. " +
+                    "Albums and playlists whose songs are all found show as downloaded. Needs the library synced once.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+            )
+            androidx.compose.material3.OutlinedButton(
+                enabled = !scanning,
+                onClick = {
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(context, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) scan() else ask.launch(perm)
+                },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text(if (scanning) "Scanning…" else "Scan phone for music") }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Download on Wi-Fi only", modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = wifiOnly, onCheckedChange = viewModel::setWifiOnly)
+        }
+        DownloadLocation(viewModel)
+    }
+}
+
+@Composable
+private fun DownloadedPageHeader(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = LocalTopInset.current), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.IconButton(onClick = onBack) {
+            Icon(Icons.Default.KeyboardArrowDown, "Back", Modifier.rotate(90f))
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun DownloadedTracks(viewModel: LibraryViewModel, onBack: () -> Unit) {
+    val songs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
+    val player = LocalMusicPlayer.current
+    val addToPlaylist = LocalJellyAddToPlaylist.current
+    Column(Modifier.fillMaxSize()) {
+        DownloadedPageHeader("Tracks", onBack)
+        if (songs.isEmpty()) {
+            Text(
+                "No downloaded songs yet.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp),
+            )
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = FloatingNavDefaults.contentBottomPadding())) {
+            itemsIndexed(songs, key = { i, t -> "${i}_${t.internalTrackId}" }) { i, t ->
+                JellyTrackRow(t, groupPositionFor(i, songs.size), actions = listOf(RowAction("Add to playlist") { addToPlaylist(listOf(t)) })) {
+                    player.playQueue(songs, i, "Downloaded", startShuffled = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadedCollections(session: JellyfinSession, viewModel: LibraryViewModel, type: String, title: String, onBack: () -> Unit) {
+    val all by viewModel.downloadedCollections.collectAsStateWithLifecycle()
+    val progress by viewModel.downloadProgress.collectAsStateWithLifecycle()
     val pins by viewModel.pins.collectAsStateWithLifecycle()
+    val collections = all.filter { it.type == type }
     LazyVerticalGrid(
-        state = viewModel.gridState("downloaded"),
+        state = viewModel.gridState("downloaded-$type"),
         columns = GridCells.Adaptive(150.dp),
-        contentPadding = PaddingValues(
-            start = 12.dp, end = 12.dp, top = 4.dp + LocalTopInset.current,
-            bottom = FloatingNavDefaults.contentBottomPadding(),
-        ),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = FloatingNavDefaults.contentBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "wifi", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Download on Wi-Fi only", modifier = Modifier.weight(1f))
-                androidx.compose.material3.Switch(checked = wifiOnly, onCheckedChange = viewModel::setWifiOnly)
-            }
-        }
-        item(key = "where", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { DownloadLocation(viewModel) }
+        item(key = "header", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { DownloadedPageHeader(title, onBack) }
         if (collections.isEmpty()) {
             item(key = "empty", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "Nothing downloaded yet. Open an album or playlist and tap the download button.",
+                    "Nothing downloaded yet. Open one and tap the download button, or scan the phone for music you copied over.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(32.dp),

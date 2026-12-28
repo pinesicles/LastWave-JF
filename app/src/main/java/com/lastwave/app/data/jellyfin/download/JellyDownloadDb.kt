@@ -36,6 +36,8 @@ data class JfTrackEntity(
     val error: String? = null,
     /** 0 = the original file; otherwise this song is fetched as an MP3 transcode at this bitrate. */
     val transcodeKbps: Int = 0,
+    /** Found on the phone by a scan (cable copy or a YouTube download): the file isn't ours, so it is never moved or deleted. */
+    val scanned: Boolean = false,
 )
 
 /** A downloaded album or playlist. [type] is "album" or "playlist". */
@@ -112,7 +114,7 @@ abstract class JellyDownloadDao {
     @Query("DELETE FROM jf_collections WHERE id = :id")
     abstract suspend fun deleteCollection(id: String)
 
-    @Query("SELECT * FROM jf_tracks WHERE itemId NOT IN (SELECT itemId FROM jf_collection_tracks)")
+    @Query("SELECT * FROM jf_tracks WHERE scanned = 0 AND itemId NOT IN (SELECT itemId FROM jf_collection_tracks)")
     abstract suspend fun orphans(): List<JfTrackEntity>
 
     @Query("DELETE FROM jf_tracks WHERE itemId = :id")
@@ -120,6 +122,9 @@ abstract class JellyDownloadDao {
 
     @Query("UPDATE jf_tracks SET filePath = :path, sizeBytes = :size, state = 1, error = NULL WHERE itemId = :id")
     abstract suspend fun markDone(id: String, path: String, size: Long)
+
+    @Query("UPDATE jf_tracks SET filePath = :path, sizeBytes = :size, state = 1, error = NULL, scanned = 1 WHERE itemId = :id")
+    abstract suspend fun markScanned(id: String, path: String, size: Long)
 
     @Query("UPDATE jf_tracks SET state = 2, error = :error WHERE itemId = :id")
     abstract suspend fun markFailed(id: String, error: String?)
@@ -162,5 +167,11 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
 val MIGRATION_16_17 = object : Migration(16, 17) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `jf_tracks` ADD COLUMN `transcodeKbps` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `jf_tracks` ADD COLUMN `scanned` INTEGER NOT NULL DEFAULT 0")
     }
 }

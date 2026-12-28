@@ -19,7 +19,7 @@ import com.lastwave.app.data.podcast.PodcastProgressEntity
         com.lastwave.app.data.jellyfin.download.JfCollectionEntity::class,
         com.lastwave.app.data.jellyfin.download.JfCollectionTrackEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

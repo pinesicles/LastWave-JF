@@ -340,6 +340,7 @@ object DatabaseModule {
                 com.lastwave.app.data.jellyfin.download.MIGRATION_16_17,
                 com.lastwave.app.data.local.db.LISTENING_HISTORY_MIGRATION,
                 COMPANION_PLAYLIST_MIGRATION,
+                com.lastwave.app.data.jellyfin.download.MIGRATION_19_20,
             )
             .build()
 

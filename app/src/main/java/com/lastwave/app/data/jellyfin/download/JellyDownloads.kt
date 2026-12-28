@@ -63,11 +63,15 @@ class JellyDownloads @Inject constructor(
     private val lyrics: com.lastwave.app.data.jellyfin.JellyLyrics,
     private val tdm: com.lastwave.app.data.download.TrackDownloadManager,
     private val savedPlaylists: com.lastwave.app.data.local.db.SavedPlaylistDao,
+    private val library: com.lastwave.app.data.jellyfin.LibrarySnapshot,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val collections: Flow<List<JfCollectionEntity>> = dao.collections()
     val progress: Flow<Map<String, CollectionProgress>> = dao.progress().map { list -> list.associateBy { it.collectionId } }
+
+    /** Every known song by id; emits on any change (lets the UI rebuild its list of finished songs). */
+    val trackStates: StateFlow<Map<String, JfTrackEntity>> get() = tracks
 
     private val tracks: StateFlow<Map<String, JfTrackEntity>> = dao.allTracks()
         .map { list -> list.associateBy { it.itemId } }
@@ -186,7 +190,7 @@ class JellyDownloads @Inject constructor(
     /** Moves every finished song to the chosen place (after the setting changed). Returns how many moved. */
     suspend fun relocate(toPublic: Boolean): Int = withContext(Dispatchers.IO) {
         var moved = 0
-        downloadedEntities().forEach { t ->
+        downloadedEntities().filter { !it.scanned }.forEach { t ->
             val path = t.filePath ?: return@forEach
             val src = File(path)
             if (isPrivate(path) == !toPublic || !src.exists()) return@forEach
@@ -428,6 +432,94 @@ class JellyDownloads @Inject constructor(
         remove(item.id)
         download(item, type, kbps)
         if (yt.isNotEmpty()) addYtRows(item.id, yt)
+    }
+
+    // ---- scan: songs already on the phone (cable copies, YouTube downloads) ----
+
+    class ScanResult(val tracks: Int, val collections: Int)
+
+    /**
+     * Matches audio on the phone against the server's library index and marks the matches available, then marks every album and
+     * playlist whose songs are all available as downloaded. Null when the index hasn't been synced yet (nothing to match against).
+     * Files stay where they are; scanned rows are never moved or deleted by the app.
+     */
+    suspend fun scan(): ScanResult? = withContext(Dispatchers.IO) {
+        val songs = library.songsPage(0, Int.MAX_VALUE)?.items ?: return@withContext null
+        fun norm(s: String) = com.lastwave.app.data.taste.TasteEngine.norm(s)
+        val have = downloadedEntities().filter { t -> t.filePath?.let { File(it).exists() } == true }
+        val ok = have.map { it.itemId }.toMutableSet()
+        val known = have.mapNotNull { it.filePath }.toSet()
+        var added = 0
+
+        suspend fun register(s: JfItem, path: String, size: Long) {
+            val row = JfTrackEntity(
+                itemId = s.id, title = s.name.orEmpty(), artist = s.artists.firstOrNull() ?: s.albumArtist.orEmpty(),
+                albumArtist = s.albumArtist, album = s.album, albumId = s.albumId, trackNumber = s.trackNumber,
+                durationMs = s.durationMs, container = path.substringAfterLast('.', "").lowercase().ifEmpty { null },
+                filePath = path, sizeBytes = size, state = JF_STATE_DONE, scanned = true,
+            )
+            if (dao.insertTrackIfAbsent(row) == -1L) dao.markScanned(s.id, path, size)
+            ok += s.id
+            added++
+        }
+
+        val perm = if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            val byTitle = songs.groupBy { norm(it.name.orEmpty()) }
+            val cols = arrayOf(
+                MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.SIZE,
+            )
+            context.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val path = c.getString(0) ?: continue
+                    if (path in known) continue
+                    val artist = norm(c.getString(2).orEmpty())
+                    val album = norm(c.getString(3).orEmpty())
+                    val dur = c.getLong(4)
+                    val no = c.getInt(5) % 1000 // MediaStore packs disc*1000+track
+                    // Title alone is too loose: need the artist or album too, and a near-equal length when both are known.
+                    fun score(s: JfItem): Int {
+                        val names = (s.artists + listOfNotNull(s.albumArtist)).map(::norm).filter { it.isNotEmpty() }
+                        val a = artist.isNotEmpty() && names.any { it.contains(artist) || artist.contains(it) }
+                        val b = album.isNotEmpty() && norm(s.album.orEmpty()) == album
+                        val d = s.durationMs
+                        if ((!a && !b) || (d != null && dur > 0 && kotlin.math.abs(d - dur) > 5_000)) return 0
+                        return 1 + (if (a) 2 else 0) + (if (b) 1 else 0) +
+                            (if (d != null && kotlin.math.abs(d - dur) <= 3_000) 1 else 0) + (if (no > 0 && no == s.trackNumber) 1 else 0)
+                    }
+                    val best = byTitle[norm(c.getString(1).orEmpty())].orEmpty().filter { it.id !in ok }
+                        .map { it to score(it) }.filter { it.second > 0 }.maxByOrNull { it.second }?.first ?: continue
+                    register(best, path, c.getLong(6))
+                }
+            }
+        }
+
+        // Songs downloaded through the YouTube side count too (same title and artist).
+        val yt = tdm.downloadedTrackDao.getAll().first().filter { File(it.filePath).exists() }
+            .associateBy { norm(it.title) + "|" + norm(it.artist) }
+        songs.filter { it.id !in ok }.forEach { s ->
+            val row = s.artists.plus(listOfNotNull(s.albumArtist)).firstNotNullOfOrNull { yt[norm(s.name.orEmpty()) + "|" + norm(it)] }
+            if (row != null) register(s, row.filePath, row.fileSizeBytes)
+        }
+
+        var marked = 0
+        suspend fun mark(id: String, type: String, name: String, sub: String?, ids: List<String>) {
+            if (ids.isEmpty() || ids.any { it !in ok } || dao.collection(id) != null) return
+            // Not auto-synced: a scanned album has nothing to keep in step with.
+            dao.replaceCollection(
+                JfCollectionEntity(id, type, name, sub, autoSync = false, createdAt = System.currentTimeMillis()),
+                ids.mapIndexed { i, t -> JfCollectionTrackEntity(id, i, t) },
+            )
+            marked++
+        }
+        library.albumsPage(0, Int.MAX_VALUE, false)?.items.orEmpty().forEach { a ->
+            mark(a.id, COLLECTION_ALBUM, a.name.orEmpty(), a.albumArtist, library.albumSongs(a.id).map { it.id })
+        }
+        library.playlistsPage()?.items.orEmpty().forEach { p ->
+            mark(p.id, COLLECTION_PLAYLIST, p.name.orEmpty(), null, library.playlistSongs(p.id).map { it.id })
+        }
+        ScanResult(added, marked)
     }
 
     // ---- YouTube songs inside a downloaded playlist ----
