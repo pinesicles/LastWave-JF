@@ -20,7 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.lastwave.app.data.download.TrackDownloadManager
 import com.lastwave.app.data.jellyfin.JellyConnectivity
+import com.lastwave.app.data.jellyfin.JellyfinApi
 import com.lastwave.app.data.jellyfin.JellyfinRepository
+import com.lastwave.app.data.jellyfin.JellyfinSessionStore
 import com.lastwave.app.data.jellyfin.jellyfinItemIdOrNull
 import com.lastwave.app.data.jellyfin.download.JellyDownloads
 import com.lastwave.app.data.jellyfin.importer.ImportTrack
@@ -33,9 +35,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -53,6 +58,8 @@ class YtFallback @Inject constructor(
     private val downloads: JellyDownloads,
     private val tdm: TrackDownloadManager,
     private val connectivity: JellyConnectivity,
+    private val api: JellyfinApi,
+    private val store: JellyfinSessionStore,
 ) {
     class Result(val matched: Int, val yt: List<PlayableTrack>)
 
@@ -64,6 +71,38 @@ class YtFallback @Inject constructor(
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
     }.getOrDefault(false)
+
+    private val restoring = Mutex()
+
+    /**
+     * The leftovers list only lived in this app's storage, so a fresh install showed no YouTube songs. The server keeps a copy
+     * (`jw.left.<playlist>`, see ImportLeftovers.publish); this brings it back for playlists with none here, at most once a day.
+     */
+    private suspend fun restore() { restoring.withLock {
+        val prefs = context.getSharedPreferences("jw_yt_restore", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - prefs.getLong("at", 0L) < 24 * 3_600_000L) return@withLock
+        val s = store.session.first() ?: return@withLock
+        val all = runCatching { api.customPrefs(s) }.getOrNull() ?: return@withLock // not marked done: try again next time
+        all.forEach { (k, v) ->
+            if (!k.startsWith("jw.left.")) return@forEach
+            val pid = k.removePrefix("jw.left.")
+            if (ImportLeftovers.count(context, pid) > 0) return@forEach
+            runCatching {
+                val a = JSONArray(v)
+                val rows = (0 until a.length()).map { a.getJSONObject(it) }
+                val tracks = rows.map { o -> ImportTrack(o.optString("t"), o.optString("a"), o.optString("al").ifBlank { null }) }
+                // The server copy carries the YouTube id when it is known, so nothing needs searching again.
+                rows.zip(tracks).forEach { (o, t) ->
+                    val vid = o.optString("y")
+                    if (vid.isNotBlank() && cache().getString(key(pid, t), null) == null) {
+                        cache().edit().putString(key(pid, t), JSONObject().put("v", vid).put("a", "https://i.ytimg.com/vi/$vid/hqdefault.jpg").put("al", t.album ?: "").put("d", 0).toString()).apply()
+                    }
+                }
+                ImportLeftovers.save(context, pid, tracks)
+            }
+        }
+        prefs.edit().putLong("at", System.currentTimeMillis()).apply()
+    } }
 
     private fun build(t: ImportTrack, o: JSONObject) = PlayableTrack(
         title = t.title, artist = t.artist, album = t.album ?: o.optString("al").ifBlank { null },
@@ -117,6 +156,7 @@ class YtFallback @Inject constructor(
      * exist, then returns the rest as YouTube tracks (downloading them when the playlist is downloaded).
      */
     suspend fun process(pid: String): Result = withContext(Dispatchers.IO) {
+        restore()
         var left = ImportLeftovers.load(context, pid)
         if (left.isEmpty()) return@withContext Result(0, emptyList())
         val online = connectivity.online.value
