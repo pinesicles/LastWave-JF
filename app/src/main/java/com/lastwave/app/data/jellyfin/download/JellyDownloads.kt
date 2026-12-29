@@ -71,7 +71,7 @@ class JellyDownloads @Inject constructor(
     val progress: Flow<Map<String, CollectionProgress>> = dao.progress().map { list -> list.associateBy { it.collectionId } }
 
     /** Every known song by id; emits on any change (lets the UI rebuild its list of finished songs). */
-    val trackStates: StateFlow<Map<String, JfTrackEntity>> get() = tracks
+    val trackRows: StateFlow<Map<String, JfTrackEntity>> get() = tracks
 
     private val tracks: StateFlow<Map<String, JfTrackEntity>> = dao.allTracks()
         .map { list -> list.associateBy { it.itemId } }

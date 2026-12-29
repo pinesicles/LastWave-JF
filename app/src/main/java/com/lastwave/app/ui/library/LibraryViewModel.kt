@@ -736,7 +736,7 @@ class LibraryViewModel @Inject constructor(
     val downloadedCollections: StateFlow<List<JfCollectionEntity>> =
         downloads.collections.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     /** Every finished song, including ones in no album or playlist (cable copies). */
-    val downloadedSongs: StateFlow<List<PlayableTrack>> = downloads.trackStates
+    val downloadedSongs: StateFlow<List<PlayableTrack>> = downloads.trackRows
         .map { repository.downloadedTracks().sortedBy { it.title.lowercase() } }
         .flowOn(kotlinx.coroutines.Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
