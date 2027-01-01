@@ -218,7 +218,7 @@ fun LibraryScreen(
             sessionState is LibrarySession.Loading -> CenteredProgress()
             signedIn != null && detail != null ->
                 DetailPage(signedIn.session, detail!!, viewModel, Modifier.fillMaxSize(), applyStatusBar = !embedded)
-            embedded -> LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist)
+            embedded -> LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist, onOpenDownloads)
             else -> LibraryPage(
                 viewModel, tab, signedIn, onOpenPlaylist, onOpenFeedPlaylist,
                 onOpenSettings, onOpenDownloads, onCreatePlaylist = { createWith = emptyList() },
@@ -305,7 +305,7 @@ private fun LibraryPage(
                 } else {
                     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
                     JellyPullRefresh(refreshing, { if (tab != LibraryTab.PHONE) viewModel.refresh() }) {
-                        LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist)
+                        LibraryBody(tab, signedIn, viewModel, onOpenPlaylist, onOpenFeedPlaylist, onOpenDownloads)
                     }
                 }
             }
@@ -320,11 +320,13 @@ private fun LibraryBody(
     viewModel: LibraryViewModel,
     onOpenPlaylist: (Long) -> Unit,
     onOpenFeedPlaylist: (String) -> Unit,
+    onOpenDownloads: () -> Unit,
 ) {
     when {
         tab == LibraryTab.PHONE -> Box(Modifier.fillMaxSize().padding(top = LocalTopInset.current)) {
             PlaylistScreen(
                 onOpenPlaylist = onOpenPlaylist,
+                onOpenDownloads = onOpenDownloads,
                 onOpenFeedPlaylist = onOpenFeedPlaylist,
                 showHeader = false,
             )

@@ -361,7 +361,7 @@ fun MainShell(
         val homeBody by androidx.compose.runtime.rememberUpdatedState<@Composable () -> Unit> {
             com.lastwave.app.ui.skin.SkinPageSlot(com.lastwave.app.data.skin.SkinReplace.HOME) {
                 com.lastwave.app.ui.feed.JellyfinFeedHome(
-                    active = isCurrent,
+                    active = isCurrent(),
                     onOpenSettings = { showAccountMenu = true },
                     onOpenDownloads = openJellyDownloads,
                 )
@@ -430,7 +430,7 @@ fun MainShell(
                         )
                         MainTab.PLAYLISTS -> com.lastwave.app.ui.skin.SkinPageSlot(com.lastwave.app.data.skin.SkinReplace.LIBRARY) {
                             com.lastwave.app.ui.library.LibraryScreen(
-                                active = isCurrent,
+                                active = isCurrent(),
                                 onOpenPlaylist = onOpenPlaylist,
                                 onOpenFeedPlaylist = onOpenFeedPlaylist,
                                 onOpenSettings = { showAccountMenu = true },
