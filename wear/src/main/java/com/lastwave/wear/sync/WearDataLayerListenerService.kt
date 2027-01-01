@@ -7,6 +7,7 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import com.lastwave.core.sync.WearJellyfinSession
+import com.lastwave.core.sync.WearLikeState
 import com.lastwave.core.sync.WearLyricsPayload
 import com.lastwave.core.sync.WearPlaybackState
 import com.lastwave.core.sync.WearPlaylistTracksResponse
@@ -47,6 +48,8 @@ internal fun receiveWearPayload(repository: WearPayloadReceiver, path: String, p
                 repository.updatePlaylistPage(wearJson.decodeFromString<WearPlaylistTracksResponse>(payload))
             WearableProtocol.PATH_JELLYFIN_SESSION ->
                 repository.updateJellyfinSession(wearJson.decodeFromString<WearJellyfinSession?>(payload))
+            WearableProtocol.PATH_LIKE_RESPONSE ->
+                repository.updateLike(wearJson.decodeFromString<WearLikeState>(payload))
             WearableProtocol.PATH_LYRICS_RESPONSE ->
                 repository.updateLyrics(wearJson.decodeFromString<WearLyricsPayload>(payload))
             else -> if (path.startsWith(WearableProtocol.PATH_PLAYLIST_SNAPSHOT_PREFIX)) {
@@ -63,4 +66,5 @@ interface WearPayloadReceiver {
     fun updatePlaylistPage(page: WearPlaylistTracksResponse)
     fun updateLyrics(payload: WearLyricsPayload)
     fun updateJellyfinSession(session: WearJellyfinSession?) {}
+    fun updateLike(state: WearLikeState)
 }

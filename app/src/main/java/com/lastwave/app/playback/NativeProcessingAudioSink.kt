@@ -87,7 +87,9 @@ class NativeProcessingAudioSink(
     private val internalDirect: InternalDirectOutput? = null,
     /** Loudness normalization; only touches the processed (non-bit-perfect) output. */
     private val loudness: LoudnessStage? = null,
+    spatialisation: () -> Boolean = { false },
 ) : AudioSink {
+    private val spatial = SpatialStage(spatialisation)
     private var activeDelegate: DefaultAudioSink = fallbackDelegate
     // Read on the main thread for the signal-path verdict, written on the
     // renderer thread — volatile so bypass/stale reads never go stale.
@@ -171,6 +173,10 @@ class NativeProcessingAudioSink(
     private var nextOutputPresentationTimeUs = 0L
     private val pendingSkipUs = java.util.concurrent.atomic.AtomicLong()
     private var skipCheckedBuffer: ByteBuffer? = null
+
+    /** When the renderer last offered audio. It does so on every pass until its source has no more. */
+    @Volatile var lastInputAtMs = 0L
+        private set
 
     private var endOfStreamQueued = false
     private var endOfStreamOutput: ByteBuffer? = null
@@ -852,6 +858,7 @@ class NativeProcessingAudioSink(
         bufferPresentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
+        lastInputAtMs = SystemClock.elapsedRealtime()
         playbackLooper = Looper.myLooper()
         maybeAdoptExclusiveUsb()
         // A queue can enter DoP after CAN_DUCK; its carrier must never play or be PCM-scaled.
@@ -1369,6 +1376,7 @@ class NativeProcessingAudioSink(
         autoMixTaps.kicks.process(output, outputChannelCount, processor.nativeOutputSampleRate, mediaUs)
         autoMixTaps.eq.process(output, outputChannelCount, processor.nativeOutputSampleRate, mediaUs)
         autoMixTaps.level.process(output, outputChannelCount, processor.nativeOutputSampleRate)
+        spatial.process(output, outputChannelCount, processor.nativeOutputSampleRate)
     }
 
     override fun playToEndOfStream() {
@@ -2302,6 +2310,7 @@ class NativeProcessingAudioSink(
         runCatching { rhythmAnalyzer.flush() }
         autoMixTaps.eq.resetFilter()
         autoMixTaps.kicks.reset()
+        spatial.flush()
         clearPending()
         clearEndOfStream()
         exclusiveEnded = false

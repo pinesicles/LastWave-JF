@@ -1,5 +1,8 @@
 package com.lastwave.app.ui.common
 
+import com.lastwave.app.ui.common.roundedViewport
+import com.lastwave.app.ui.skin.SkinCard
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,9 +30,9 @@ import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.lastwave.app.ui.skin.SkinModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -81,6 +84,7 @@ data class TrackMiniTrayData(
     val sourceLabel: String = "LastWave",
     val onPlay: (() -> Unit)? = null,
     val durationMs: Long? = null,
+    val isExplicit: Boolean = false,
 ) {
     fun toPlayable(): PlayableTrack = PlayableTrack(
         title = title,
@@ -89,6 +93,7 @@ data class TrackMiniTrayData(
         artworkUrl = artworkUrl,
         videoId = videoId?.takeIf(String::isNotBlank),
         durationMs = durationMs,
+        isExplicit = isExplicit,
     )
 }
 
@@ -127,12 +132,12 @@ fun TrackMiniTraySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = SkinCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = {
             Surface(
-                shape = RoundedCornerShape(50),
+                shape = SkinCornerShape(50),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 modifier = Modifier
                     .padding(top = 12.dp, bottom = 8.dp)
@@ -147,6 +152,7 @@ fun TrackMiniTraySheet(
                 .adaptiveContentWidth(maxWidth = 600.dp)
                 .align(Alignment.CenterHorizontally)
                 .padding(horizontal = 14.dp)
+                .roundedViewport()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp + safeDrawingBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -165,7 +171,7 @@ fun TrackMiniTraySheet(
                     fallbackIcon = Icons.Rounded.MusicNote,
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .clip(SkinCornerShape(12.dp)),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -214,7 +220,7 @@ fun TrackMiniTraySheet(
                 }
                 // 3. Add to queue
                 add { pos ->
-                    MiniTrayRow(Icons.Rounded.QueueMusic, "Add to queue", position = pos) {
+                    MiniTrayRow(com.lastwave.app.ui.theme.addQueueIcon(Icons.Rounded.QueueMusic), "Add to queue", position = pos) {
                         musicPlayer.addToQueue(playable)
                         onDismiss()
                     }
@@ -301,7 +307,7 @@ private fun MiniTrayRow(
 ) {
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val scale by rememberGroupPressScale(interactionSource)
-    Card(
+    SkinCard(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -319,7 +325,7 @@ private fun MiniTrayRow(
             androidx.compose.foundation.layout.Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .clip(SkinCornerShape(13.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {

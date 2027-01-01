@@ -9,6 +9,7 @@ import com.lastwave.wear.sync.WearSyncClient
 import com.lastwave.wear.playback.WearCacheManager
 import com.lastwave.wear.playback.WatchPlaybackController
 import com.lastwave.wear.playback.WatchStreamResolver
+import com.lastwave.wear.update.WearUpdater
 import okhttp3.OkHttpClient
 
 class WearApp : Application(), ImageLoaderFactory {
@@ -26,6 +27,8 @@ class WearApp : Application(), ImageLoaderFactory {
         private set
     internal lateinit var playbackController: WatchPlaybackController
         private set
+    internal lateinit var updater: WearUpdater
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -34,10 +37,12 @@ class WearApp : Application(), ImageLoaderFactory {
         repository = WearRepository(this)
         syncClient = WearSyncClient(this, repository)
         cacheManager = WearCacheManager(this)
-        streamResolver = WatchStreamResolver(OkHttpClient()) { repository.jellyfinSession }
-        webLyrics = com.lastwave.wear.data.WearWebLyrics(OkHttpClient())
-        connect = com.lastwave.wear.data.WearConnect(OkHttpClient(), { repository.jellyfinSession },
+        val http = OkHttpClient()
+        streamResolver = WatchStreamResolver(http) { repository.jellyfinSession }
+        webLyrics = com.lastwave.wear.data.WearWebLyrics(http)
+        connect = com.lastwave.wear.data.WearConnect(http, { repository.jellyfinSession },
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default), this)
+        updater = WearUpdater(this, http)
         playbackController = WatchPlaybackController(this, repository, syncClient)
     }
 

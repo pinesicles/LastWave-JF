@@ -1,6 +1,7 @@
 package com.lastwave.app.ui.player
 
 import com.lastwave.app.ui.common.scrollIfLong
+import com.lastwave.app.ui.skin.SkinCornerShape
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
@@ -85,8 +86,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
+import com.lastwave.app.ui.theme.ThemedFilledTonalButton as FilledTonalButton
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -199,7 +200,8 @@ fun SyncedCoverVideoPlayer(
     val textContext = LocalContext.current
 
     val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val videoState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState = viewModel.stateFor(track, videoState)
     val playerState by musicPlayer.stateWithoutProgress.collectAsStateWithLifecycle()
     val progressState by musicPlayer.progressState.collectAsStateWithLifecycle()
 
@@ -211,8 +213,8 @@ fun SyncedCoverVideoPlayer(
     val coroutineScope = rememberCoroutineScope()
     var lastHardSeekTime by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(track.videoId, track.title, track.durationMs) {
-        viewModel.loadVideo(track.title, track.artist, track.videoId, track.durationMs)
+    LaunchedEffect(track.videoEntry()) {
+        viewModel.loadVideo(track)
     }
 
     // Auto-hide controls after inactivity
@@ -309,14 +311,16 @@ fun SyncedCoverVideoPlayer(
 
     val syncActive = playerState.isPlaying && rememberIsForeground()
 
-    // Load stream into video player when ready or when switching quality
-    LaunchedEffect(uiState, introOffsetMs) {
+    // Consecutive copies can share a URL even after the renderer has reached STATE_ENDED.
+    LaunchedEffect(uiState, introOffsetMs, playerState.currentQueueEntryId ?: playerState.currentIndex) {
         val state = uiState
         if (state is SyncedVideoUiState.Ready) {
             val stream = state.activeStream
             val currentMediaUri = videoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
             // Idle means the last attempt failed, so the same URI still needs loading.
             if (currentMediaUri == state.playbackUri && videoPlayer.playbackState != Player.STATE_IDLE) {
+                val target = (musicPlayer.currentPositionMs() + introOffsetMs).coerceAtLeast(0L)
+                if (abs(videoPlayer.currentPosition - target) > 100L) videoPlayer.seekTo(target)
                 videoPlayer.playWhenReady = syncActive
                 return@LaunchedEffect
             }
@@ -454,7 +458,7 @@ fun SyncedCoverVideoPlayer(
                     )
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(
-                        onClick = { viewModel.retry(track.title, track.artist, track.videoId, track.durationMs) },
+                        onClick = { viewModel.retry(track) },
                         contentPadding = ButtonDefaults.TextButtonContentPadding,
                     ) {
                         Text(textContext.getString(R.string.video_retry), style = MaterialTheme.typography.labelSmall)
@@ -550,7 +554,7 @@ fun SyncedCoverVideoPlayer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 60.dp, bottomEnd = 60.dp))
+                    .clip(SkinCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 60.dp, bottomEnd = 60.dp))
                     .background(Color.Black.copy(alpha = 0.60f)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -574,7 +578,7 @@ fun SyncedCoverVideoPlayer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp, topStart = 60.dp, bottomStart = 60.dp))
+                    .clip(SkinCornerShape(topEnd = 20.dp, bottomEnd = 20.dp, topStart = 60.dp, bottomStart = 60.dp))
                     .background(Color.Black.copy(alpha = 0.60f)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -608,7 +612,7 @@ fun SyncedCoverVideoPlayer(
             ) {
                 // Sync badge
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = SkinCornerShape(50),
                     color = Color.Black.copy(alpha = 0.55f),
                     border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.18f)),
                 ) {
@@ -636,9 +640,9 @@ fun SyncedCoverVideoPlayer(
                 }
 
                 Spacer(Modifier.width(6.dp))
-                Surface(
-                    onClick = { viewModel.openVideoPicker(track.title, track.artist, track.videoId, track.durationMs) },
-                    shape = RoundedCornerShape(50),
+                if (!track.startInVideoMode) Surface(
+                    onClick = { viewModel.openVideoPicker(track) },
+                    shape = SkinCornerShape(50),
                     color = Color.Black.copy(alpha = 0.55f),
                     border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.18f)),
                     modifier = Modifier.height(32.dp),
@@ -659,7 +663,7 @@ fun SyncedCoverVideoPlayer(
                 if (uiState is SyncedVideoUiState.Ready) {
                     Surface(
                         onClick = { showQualityDialog = true },
-                        shape = RoundedCornerShape(50),
+                        shape = SkinCornerShape(50),
                         color = Color.Black.copy(alpha = 0.55f),
                         border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.18f)),
                     ) {
@@ -738,7 +742,7 @@ fun SyncedCoverVideoPlayer(
             ) {
                 Surface(
                     onClick = onEnterPortraitFullscreen,
-                    shape = RoundedCornerShape(50),
+                    shape = SkinCornerShape(50),
                     color = Color.Black.copy(alpha = 0.62f),
                     border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.22f)),
                     modifier = Modifier.height(32.dp),
@@ -797,5 +801,5 @@ fun SyncedCoverVideoPlayer(
             onDismiss = { showQualityDialog = false },
         )
     }
-    VideoCandidatePickerDialog(viewModel, track)
+    if (!track.startInVideoMode) VideoCandidatePickerDialog(viewModel, track)
 }

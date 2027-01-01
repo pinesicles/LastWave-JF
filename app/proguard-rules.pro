@@ -99,6 +99,9 @@
 
 # sherpa-onnx is reached by JNI and reflection
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+# Compiled skins link against these names at run time.
+-keep class com.lastwave.skin.api.** { *; }
+
 # Keep Wear OS Data Layer listener and shared protocol models
 -keep class com.lastwave.core.sync.** { *; }
 -keep class * extends com.google.android.gms.wearable.WearableListenerService { <init>(...); }

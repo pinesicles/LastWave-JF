@@ -13,13 +13,15 @@ import com.lastwave.app.data.podcast.PodcastProgressEntity
         DownloadedTrackEntity::class,
         SongPlayStatsEntity::class,
         ListeningHistoryEntity::class,
+        ListeningHistoryImportMatch::class,
+        PendingScrobbleEntity::class,
         RelatedGraphEdgeEntity::class,
         PodcastProgressEntity::class,
         com.lastwave.app.data.jellyfin.download.JfTrackEntity::class,
         com.lastwave.app.data.jellyfin.download.JfCollectionEntity::class,
         com.lastwave.app.data.jellyfin.download.JfCollectionTrackEntity::class,
     ],
-    version = 20,
+    version = 21,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

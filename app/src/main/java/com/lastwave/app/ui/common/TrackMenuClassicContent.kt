@@ -1,5 +1,10 @@
 package com.lastwave.app.ui.common
 
+import com.lastwave.app.ui.common.roundedViewport
+import com.lastwave.app.ui.theme.floatingSegment
+import com.lastwave.app.ui.theme.LocalIosTheme
+import com.lastwave.app.ui.skin.SkinCard
+import com.lastwave.app.ui.skin.SkinCornerShape
 import android.widget.Toast
 import androidx.compose.material.icons.rounded.ContentCopy
 
@@ -45,7 +50,7 @@ import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,6 +88,7 @@ internal fun ColumnScope.ClassicTrackMenuContent(
     onExploreGenre: ((String) -> Unit)?,
     onRefreshArtwork: (() -> Unit)?,
     onRemoveFromPlaylist: (() -> Unit)?,
+    deleteLocalFile: Boolean,
     onRemoveFromQueue: (() -> Unit)?,
     canWatchVideo: Boolean,
     resolvedGenre: String?,
@@ -111,6 +117,7 @@ internal fun ColumnScope.ClassicTrackMenuContent(
             .adaptiveContentWidth(maxWidth = 600.dp)
             .align(Alignment.CenterHorizontally)
             .padding(horizontal = 14.dp)
+            .roundedViewport()
             .verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp + safeDrawingBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -255,7 +262,7 @@ internal fun ColumnScope.ClassicTrackMenuContent(
                     }
                 }
                 add { pos ->
-                    ClassicMenuActionRow(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.menu_add_queue), position = pos, enabled = !dismissing) {
+                    ClassicMenuActionRow(com.lastwave.app.ui.theme.addQueueIcon(Icons.AutoMirrored.Rounded.QueueMusic), stringResource(R.string.menu_add_queue), position = pos, enabled = !dismissing) {
                         musicPlayer.addToQueue(playable)
                         dismissMenu()
                     }
@@ -331,7 +338,7 @@ internal fun ColumnScope.ClassicTrackMenuContent(
                 }
                 if (onRemoveFromPlaylist != null) {
                     add { pos ->
-                        ClassicMenuActionRow(Icons.Rounded.Delete, stringResource(R.string.menu_remove_from_playlist), danger = true, position = pos, enabled = !dismissing) {
+                        ClassicMenuActionRow(Icons.Rounded.Delete, stringResource(if (deleteLocalFile) R.string.common_delete else R.string.menu_remove_from_playlist), danger = true, position = pos, enabled = !dismissing) {
                             onRemoveFromPlaylist()
                             dismissMenu()
                         }
@@ -394,12 +401,12 @@ internal fun ColumnScope.ClassicTrackMenuContent(
 @Composable
 private fun ClassicStartMixCard(enabled: Boolean = true, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
-    Card(
+    SkinCard(
         onClick = onClick,
         enabled = enabled,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        shape = RoundedCornerShape(22.dp),
+        shape = SkinCornerShape(22.dp),
         interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
@@ -458,12 +465,12 @@ private fun ClassicQuickActionCard(
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    Card(
+    SkinCard(
         onClick = onClick,
         enabled = enabled,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.floatingSegment),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        shape = RoundedCornerShape(22.dp),
+        shape = SkinCornerShape(22.dp),
         interactionSource = interactionSource,
         modifier = modifier.expressivePressScale(interactionSource, targetScale = 0.98f),
     ) {
@@ -492,10 +499,10 @@ internal fun ClassicMenuActionRow(
     val badgeColor = if (danger) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
     val badgeContentColor = if (danger) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
 
-    Card(
+    SkinCard(
         onClick = onClick,
         enabled = enabled,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.floatingSegment),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = groupShape(position),
         interactionSource = interactionSource,
@@ -505,10 +512,12 @@ internal fun ClassicMenuActionRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            if (LocalIosTheme.current) {
+                Icon(icon, null, Modifier.size(24.dp), if (danger) contentColor else MaterialTheme.colorScheme.primary)
+            } else Box(
                 Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .clip(SkinCornerShape(13.dp))
                     .background(badgeColor),
                 contentAlignment = Alignment.Center,
             ) {
@@ -535,9 +544,9 @@ private fun ClassicMenuInfoRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
-    Card(
+    SkinCard(
         onClick = onClick ?: {},
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.floatingSegment),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = groupShape(position),
         enabled = enabled && onClick != null,

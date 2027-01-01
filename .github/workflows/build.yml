@@ -100,6 +100,29 @@ jobs:
       - name: Grant Gradle execute permission
         run: chmod +x gradlew
 
+      - name: Test the reverb
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Wconversion -Wshadow -Iapp/src/main/cpp \
+            app/src/test/cpp/ReverbTest.cpp app/src/main/cpp/DspProcessor.cpp app/src/main/cpp/ParametricEq.cpp \
+            app/src/main/cpp/SoundGraph.cpp -o "$RUNNER_TEMP/reverb"
+          "$RUNNER_TEMP/reverb"
+
+      - name: Test the sound module engine
+        run: |
+          g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wconversion -Wshadow -Iapp/src/main/cpp \
+            app/src/test/cpp/SoundGraphTest.cpp app/src/main/cpp/DspProcessor.cpp app/src/main/cpp/ParametricEq.cpp \
+            app/src/main/cpp/SoundGraph.cpp -o "$RUNNER_TEMP/sound"
+          "$RUNNER_TEMP/sound"
+
+      # The modules live in their own repository. This says how they do in this app; it never fails the build.
+      - name: Fetch the sound modules
+        continue-on-error: true
+        run: |
+          git clone -q --depth 1 -b "${{ github.head_ref || github.ref_name }}" https://github.com/Clash-Projects/LastWaveNative-Plugins.git "$RUNNER_TEMP/market" 2>/dev/null ||
+            git clone -q --depth 1 https://github.com/Clash-Projects/LastWaveNative-Plugins.git "$RUNNER_TEMP/market"
+          echo "SOUND_MODULES=$RUNNER_TEMP/market/sounds" >> "$GITHUB_ENV"
+          echo "SOUND_MODULES_REVISION=$(git -C "$RUNNER_TEMP/market" rev-parse HEAD)" >> "$GITHUB_ENV"
+
       - name: Verify download, playback and scrobbler regressions
         run: >-
           ./gradlew :app:testDebugUnitTest
@@ -109,6 +132,7 @@ jobs:
           --tests 'com.lastwave.app.data.music.AwaitSharedStreamTest'
           --tests 'com.lastwave.app.data.music.YtMusicRecommendationsTest'
           --tests 'com.lastwave.app.data.discover.*'
+          --tests 'com.lastwave.app.data.canvas.*'
           --tests 'com.lastwave.app.data.newreleases.*'
           --tests 'com.lastwave.app.ui.feed.*'
           --tests 'com.lastwave.app.ui.home.*'
@@ -117,18 +141,28 @@ jobs:
           --tests 'com.lastwave.app.ui.search.*'
           --tests 'com.lastwave.app.ui.theme.*'
           --tests 'com.lastwave.app.data.local.*'
+          --tests 'com.lastwave.app.data.localmusic.LocalMusicSearchTest'
           --tests 'com.lastwave.app.data.queue.*'
           --tests 'com.lastwave.app.ui.stats.*'
           --tests 'com.lastwave.app.data.generate.*'
           --tests 'com.lastwave.app.ui.genres.*'
+          --tests 'com.lastwave.app.data.sdui.*'
+          --tests 'com.lastwave.app.ui.sdui.*'
+          --tests 'com.lastwave.app.data.skin.*'
+          --tests 'com.lastwave.app.data.sound.*'
+          --tests 'com.lastwave.app.ui.skin.*'
+          --tests 'com.lastwave.app.skincode.*'
+          --tests 'com.lastwave.app.playback.rhythm.SpectrumBandsTest'
           --tests 'com.lastwave.app.ui.player.QueueFeaturesTest'
           --tests 'com.lastwave.app.playback.QueueDisplayNumbersTest'
           --tests 'com.lastwave.app.playback.PlayNextOrderTest'
           --tests 'com.lastwave.app.data.playlist.TrackLikeControllerTest'
+          --tests 'com.lastwave.app.ui.playlist.PlaylistDragTest'
           --tests 'com.lastwave.app.data.recommend.*'
           --tests 'com.lastwave.app.data.download.ClearAllDownloadsTest'
           --tests 'com.lastwave.app.data.download.AudioRestoreScanTest'
           --tests 'com.lastwave.app.data.download.Mp4FlacRemuxerTest'
+          --tests 'com.lastwave.app.playback.AudioHeaderInspectorTest'
           --tests 'com.lastwave.app.data.download.Fmp4IndexBuilderTest'
           --tests 'com.lastwave.app.playback.ChunkedRangeDataSourceTest'
           --tests 'com.lastwave.app.playback.QualifiedListenTest'
@@ -137,11 +171,14 @@ jobs:
           --tests 'com.lastwave.app.playback.PlaybackPauseFadeTest'
           --tests 'com.lastwave.app.playback.PlaybackDiagnosticsTest'
           --tests 'com.lastwave.app.playback.DirectOpenRetryTest'
+          --tests 'com.lastwave.app.playback.SpatialisationProcessorTest'
           --tests 'com.lastwave.app.playback.NativeProcessingAudioSinkFallbackTest'
           --tests 'com.lastwave.app.playback.ZeroVolumePlaybackObserverTest'
           --tests 'com.lastwave.app.playback.haptics.*'
           --tests 'com.lastwave.app.diagnostics.*'
           --tests 'com.lastwave.app.data.scrobbler.*'
+          --tests 'com.lastwave.app.data.history.*'
+          --tests 'com.lastwave.app.data.wrapped.WrappedProviderAdapterTest'
           --tests 'com.lastwave.app.data.network.*'
           --tests 'com.lastwave.app.data.lyrics.LyricsTranslationTest'
           --tests 'com.lastwave.app.data.repository.ScrobbleRepositoryTest'
@@ -153,6 +190,16 @@ jobs:
           -Dorg.gradle.jvmargs="${GRADLE_HEAP} -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g"
           -Dkotlin.daemon.jvmargs="${KOTLIN_HEAP} -XX:+UseParallelGC"
           --parallel --build-cache --max-workers="${GRADLE_MAX_WORKERS}" --profile --stacktrace
+
+      - name: Try out the sound modules
+        continue-on-error: true
+        run: |
+          cd "$RUNNER_TEMP/market/programs" || exit 0
+          cat ./*.problem 2>/dev/null || true
+          cd "$GITHUB_WORKSPACE"
+          g++ -std=c++20 -O2 -Iapp/src/main/cpp app/src/test/cpp/SoundGraphTest.cpp app/src/main/cpp/DspProcessor.cpp \
+            app/src/main/cpp/ParametricEq.cpp app/src/main/cpp/SoundGraph.cpp -o "$RUNNER_TEMP/try-sounds"
+          "$RUNNER_TEMP/try-sounds" "$RUNNER_TEMP"/market/programs/*.program
 
       - name: Print slowest Gradle tasks
         if: always()
@@ -192,15 +239,13 @@ jobs:
           if-no-files-found: ignore
 
   full-unit-tests:
-    name: Full Unit Test Sweep (report only)
+    name: Full Unit Test Sweep
     needs: pr-covered
     if: ${{ !cancelled() && needs.pr-covered.outputs.covered != 'true' && !inputs.build_only }}
-    # 186 of the 272 unit test classes are outside the --tests filters of
-    # regression-tests, so a regression in any of them is invisible until a
-    # release build or a user hits it. This job runs all of them and reports
-    # what breaks without gating a PR on a long tail nobody has triaged yet.
-    # Drop continue-on-error once the list is clean.
-    continue-on-error: true
+    # regression-tests only runs a fixed --tests list, so a regression in any
+    # other unit test class stays invisible until a release build or a user
+    # hits it. This job runs every unit test in :app, :core and :wear and
+    # blocks the PR on any failure.
     runs-on: ${{ vars.USE_BLACKSMITH != 'false' && 'blacksmith-32vcpu-ubuntu-2404' || 'ubuntu-latest' }}
     steps:
       - name: Checkout code
@@ -289,6 +334,7 @@ jobs:
           name: full-unit-test-results
           path: |
             app/build/test-results/testDebugUnitTest/
+            app/build/wave-widgets/
             core/build/test-results/testDebugUnitTest/
             wear/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore

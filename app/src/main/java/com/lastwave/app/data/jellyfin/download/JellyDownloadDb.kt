@@ -175,3 +175,11 @@ val MIGRATION_19_20 = object : Migration(19, 20) {
         db.execSQL("ALTER TABLE `jf_tracks` ADD COLUMN `scanned` INTEGER NOT NULL DEFAULT 0")
     }
 }
+
+/** This app's database was already at 19 before the upstream history and scrobble-queue changes landed, so they arrive as one more step. */
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        com.lastwave.app.data.local.db.LISTENING_HISTORY_VIDEO_ID_MIGRATION.migrate(db)
+        com.lastwave.app.data.local.db.PENDING_SCROBBLES_MIGRATION.migrate(db)
+    }
+}

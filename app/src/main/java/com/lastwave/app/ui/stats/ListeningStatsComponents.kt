@@ -1,6 +1,7 @@
 package com.lastwave.app.ui.stats
 
 import com.lastwave.app.ui.common.scrollIfLong
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -32,7 +33,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material3.Icon
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,7 +77,7 @@ fun StatsFilterChip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = SkinCornerShape(20.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.heightIn(min = 48.dp),
     ) {
@@ -103,7 +104,7 @@ fun SummaryStatCard(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = SkinCornerShape(24.dp),
         color = containerColor,
         modifier = modifier.heightIn(min = 116.dp),
     ) {
@@ -138,7 +139,7 @@ fun HabitItemRow(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = SkinCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -187,7 +188,7 @@ fun RankedCategoryRow(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = SkinCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -222,7 +223,7 @@ fun RankedCategoryRow(
                     fallbackIcon = Icons.Rounded.MusicNote,
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(SkinCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -261,14 +262,14 @@ fun RankedCategoryRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(SkinCornerShape(3.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(item.progress)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(SkinCornerShape(3.dp))
                         .background(MaterialTheme.colorScheme.primary),
                 )
             }
@@ -282,7 +283,7 @@ fun RankedTrackCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = SkinCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -317,7 +318,7 @@ fun RankedTrackCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(46.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(SkinCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -358,14 +359,14 @@ fun RankedTrackCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(5.dp)
-                    .clip(RoundedCornerShape(2.5.dp))
+                    .clip(SkinCornerShape(2.5.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(track.progress)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(2.5.dp))
+                        .clip(SkinCornerShape(2.5.dp))
                         .background(MaterialTheme.colorScheme.primary),
                 )
             }
@@ -376,7 +377,7 @@ fun RankedTrackCard(
 @Composable
 fun PersonalRecordsCard(records: PersonalRecordsData) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = SkinCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -436,7 +437,7 @@ private fun PersonalRecordRow(
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(SkinCornerShape(12.dp))
                 .background(iconContainer),
             contentAlignment = Alignment.Center,
         ) {
@@ -475,7 +476,7 @@ private fun PersonalRecordRow(
 @Composable
 fun WeeklyRhythmCard(rhythm: WeeklyRhythmData) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = SkinCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -524,7 +525,7 @@ fun WeeklyRhythmCard(rhythm: WeeklyRhythmData) {
 @Composable
 fun MonthComparisonCard(comparison: MonthComparisonData) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = SkinCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -606,7 +607,7 @@ fun ConsistencyScoreCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = SkinCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -635,7 +636,7 @@ fun ConsistencyScoreCard(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = SkinCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Text(
@@ -708,7 +709,7 @@ fun ConsistencyScoreCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = SkinCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -722,7 +723,7 @@ fun ConsistencyScoreCard(
                         }
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = SkinCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -736,7 +737,7 @@ fun ConsistencyScoreCard(
                         }
                     }
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = SkinCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -767,7 +768,7 @@ fun ListeningStagesCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = SkinCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -796,7 +797,7 @@ fun ListeningStagesCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(14.dp)
-                    .clip(RoundedCornerShape(7.dp)),
+                    .clip(SkinCornerShape(7.dp)),
             ) {
                 Box(
                     modifier = Modifier

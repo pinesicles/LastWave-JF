@@ -1,6 +1,8 @@
 package com.lastwave.app.ui.home
 
 import com.lastwave.app.ui.common.scrollIfLong
+import com.lastwave.app.ui.common.trackClicks
+import com.lastwave.app.playback.PlayableTrack
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.ui.graphics.Brush
@@ -54,8 +56,8 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
+import com.lastwave.app.ui.theme.ThemedIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -92,7 +94,7 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material3.Button
+import com.lastwave.app.ui.theme.ThemedButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -140,6 +142,17 @@ import com.lastwave.app.data.repository.HomeTrack
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
+@Composable
+internal fun playingTrackGradient(): Brush {
+    val colors = MaterialTheme.colorScheme
+    return remember(colors) {
+        Brush.horizontalGradient(listOf(
+            colors.primaryContainer.copy(alpha = 0.70f),
+            colors.surfaceContainerHigh.copy(alpha = 0.85f),
+        ))
+    }
+}
+
 // Immutable shapes hoisted out of composition: previously each of these was
 // constructed inline inside row/card composables, i.e. re-allocated for every
 // row on every recomposition. Rows are the hottest path while scrolling, so
@@ -158,33 +171,24 @@ internal fun TrackRow(
     val secondaryTextColor =
         if (isNowPlaying) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
         else MaterialTheme.colorScheme.onSurfaceVariant
+    val queueTrack = { PlayableTrack(track.name, track.artist, artworkUrl = track.artworkUrl, videoId = track.videoId) }
     val cardModifier = if (isNowPlaying) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(NowPlayingCardShape)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.70f),
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                    ),
-                ),
-            )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(playingTrackGradient())
     } else {
         Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     }
 
     Surface(
         shape = if (isNowPlaying) NowPlayingCardShape else TrackRowShape,
         color = Color.Transparent,
         tonalElevation = if (isNowPlaying) 2.dp else 0.dp,
-        modifier = Modifier.swipeToQueue {
-            com.lastwave.app.playback.PlayableTrack(track.name, track.artist, artworkUrl = track.artworkUrl, videoId = track.videoId)
-        }.then(cardModifier),
+        modifier = Modifier.swipeToQueue(queueTrack).then(cardModifier)
+            .trackClicks(queueTrack, onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(
             modifier = Modifier
@@ -423,7 +427,7 @@ internal fun HomeNowPlayingBanner(
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.home_play), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
-                androidx.compose.material3.OutlinedButton(
+                com.lastwave.app.ui.theme.ThemedOutlinedButton(
                     onClick = onStartMix,
                     modifier = Modifier.weight(1f).height(38.dp),
                     shape = BadgePillShape,

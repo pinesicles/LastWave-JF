@@ -3,6 +3,9 @@
 package com.lastwave.app.ui.player
 
 import com.lastwave.app.ui.common.scrollIfLong
+import com.lastwave.app.ui.common.roundedViewport
+import com.lastwave.app.ui.common.ExplicitTitle
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
@@ -30,6 +33,7 @@ import com.lastwave.app.playback.haptics.MusicHapticsIntensity
 import com.lastwave.app.playback.haptics.MusicHapticsMode
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
@@ -124,7 +128,6 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
@@ -162,7 +165,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material3.AlertDialog
+import com.lastwave.app.ui.skin.SkinAlertDialog as AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Switch
@@ -173,8 +176,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
+import com.lastwave.app.ui.theme.ThemedIconButton as IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
@@ -187,7 +190,7 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.lastwave.app.ui.theme.ThemedTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -329,10 +332,19 @@ internal fun QueuePanel(
     modifier: Modifier = Modifier,
     lyricsState: LyricsUiState = LyricsUiState.Idle,
     progressState: kotlinx.coroutines.flow.StateFlow<com.lastwave.app.playback.PlaybackProgressState>? = null,
+    queueSurface: Color = MaterialTheme.colorScheme.surfaceContainer,
 ) {
     var expandedQueue by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val ordinary = colors.surfaceContainerHighest.copy(alpha = 0.28f)
+    val playing = remember(queueSurface, colors) {
+        playingRowColors(queueSurface, ordinary, colors.primaryContainer, colors.onPrimaryContainer, colors.primary)
+    }
     val isQueueLocked = isQueueLockedState
-    val listState = rememberLazyListState()
+    // Start aligned with the playing row, even before the first frame of a long queue.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = state.currentIndex.coerceIn(0, state.queue.lastIndex.coerceAtLeast(0)),
+    )
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var draggingKey by remember { mutableStateOf<String?>(null) }
@@ -457,13 +469,13 @@ internal fun QueuePanel(
                     "Up next",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 if (state.queue.isNotEmpty()) {
                     Text(
                         "${state.currentIndex.coerceAtLeast(0) + 1} playing",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.70f),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.70f),
                     )
                 }
                 if (state.isEndlessQueue) {
@@ -474,13 +486,13 @@ internal fun QueuePanel(
                         Icon(
                             imageVector = Icons.Rounded.AllInclusive,
                             contentDescription = "Unlimited queue",
-                            tint = Color.White.copy(alpha = 0.55f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
                             "Unlimited",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.55f),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                         )
                     }
                 }
@@ -558,8 +570,11 @@ internal fun QueuePanel(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)),
-            contentPadding = PaddingValues(bottom = bottomPadding),
+                .weight(1f)
+                .roundedViewport(radius = 28.dp),
+            // A top inset inside this rounded viewport exposes the previous row
+            // above scrollToItem's target and slices the corners off the playing row.
+            contentPadding = PaddingValues(bottom = bottomPadding + 12.dp),
             verticalArrangement = Arrangement.spacedBy(GroupGap),
         ) {
             itemsIndexed(
@@ -676,9 +691,8 @@ internal fun QueuePanel(
                             Surface(
                                 onClick = { player.seekToQueueItem(currentQueueKeys.indexOf(stableKey).takeIf { it >= 0 } ?: currentIndex) },
                                 shape = itemShape,
-                                color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.28f),
-                                contentColor = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer
+                                color = if (isCurrent) playing.fill else ordinary,
+                                contentColor = if (isCurrent) playing.ink
                                 else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -690,25 +704,27 @@ internal fun QueuePanel(
                                         "${displayNumbers.getOrElse(index) { index + 1 }}",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isCurrent) MaterialTheme.colorScheme.primary
+                                        color = if (isCurrent) playing.ink
                                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.width(30.dp),
                                     )
                                     PlayerArtwork(item, Modifier.size(50.dp), 13.dp)
                                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                        Text(
-                                            item.title,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                            modifier = Modifier.scrollIfLong(),
-                                        )
+                                        ExplicitTitle(item.isExplicit, tagColor = LocalContentColor.current) {
+                                            Text(
+                                                item.title,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                                modifier = Modifier.scrollIfLong(),
+                                            )
+                                        }
                                         Text(
                                             item.artist,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f)
+                                            color = if (isCurrent) playing.ink.copy(alpha = 0.92f)
                                             else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -722,7 +738,7 @@ internal fun QueuePanel(
                                         Icon(
                                             Icons.Rounded.MoreVert,
                                             contentDescription = stringResource(com.lastwave.app.R.string.player_menu_cd),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            tint = if (isCurrent) playing.ink else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     if (!isQueueLocked) {
@@ -733,7 +749,7 @@ internal fun QueuePanel(
                                             modifier = Modifier
                                                 .padding(start = 8.dp)
                                                 .size(40.dp)
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .clip(SkinCornerShape(14.dp))
                                                 .background(
                                                     if (isDragging) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                                                     else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f),
@@ -814,7 +830,7 @@ internal fun QueuePanel(
         val shown = notice
         if (shown != null) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = SkinCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.95f),
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 tonalElevation = 6.dp,

@@ -1,6 +1,7 @@
 package com.lastwave.app.ui.auth
 
 import android.net.Uri
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +39,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.PlayCircle
+import com.lastwave.app.ui.theme.ThemedButton as Button
+import com.lastwave.app.ui.theme.ThemedOutlinedButton as OutlinedButton
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.lastwave.app.ui.theme.ThemedTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -161,13 +166,15 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(16.dp).size(32.dp),
-                    )
+                Box(Modifier.padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+                    Surface(shape = SkinCornerShape(24.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(16.dp).size(32.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)

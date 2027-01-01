@@ -3,6 +3,8 @@
 package com.lastwave.app.ui.player
 
 import com.lastwave.app.ui.common.scrollIfLong
+import com.lastwave.app.ui.common.roundedViewport
+import com.lastwave.app.ui.skin.SkinCornerShape
 import com.lastwave.app.R
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -168,8 +170,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.lastwave.app.ui.skin.SkinAlertDialog as AlertDialog
+import com.lastwave.app.ui.theme.ThemedButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -179,10 +181,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
+import com.lastwave.app.ui.theme.ThemedIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.lastwave.app.ui.skin.SkinModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -191,7 +193,7 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.lastwave.app.ui.theme.ThemedTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -500,7 +502,7 @@ internal fun AddToPlaylistDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).roundedViewport(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(
@@ -518,7 +520,7 @@ internal fun AddToPlaylistDialog(
                                     }
                                 },
                                 enabled = canAddAnother,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = SkinCornerShape(14.dp),
                                 color = if (addAgain) {
                                     MaterialTheme.colorScheme.secondaryContainer
                                 } else {
@@ -579,14 +581,14 @@ internal fun AddToPlaylistDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = SkinCornerShape(topStart = 28.dp, topEnd = 28.dp),
         // Opaque sheet: player controls / quality pill behind must not bleed through.
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         scrimColor = Color.Black.copy(alpha = 0.55f),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = {
             Surface(
-                shape = RoundedCornerShape(50),
+                shape = SkinCornerShape(50),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 modifier = Modifier
                     .padding(top = 12.dp, bottom = 8.dp)
@@ -667,7 +669,7 @@ internal fun AddToPlaylistDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                androidx.compose.material3.IconButton(
+                com.lastwave.app.ui.theme.ThemedIconButton(
                     onClick = { showCreateDialog = true },
                     modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                 ) {
@@ -676,7 +678,7 @@ internal fun AddToPlaylistDialog(
             }
 
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = SkinCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -708,7 +710,7 @@ internal fun AddToPlaylistDialog(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = playlistListMaxHeight),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = playlistListMaxHeight).roundedViewport(),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     itemsIndexed(
@@ -885,13 +887,13 @@ private fun AddToOfflinePlaylistDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = SkinCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         scrimColor = Color.Black.copy(alpha = 0.55f),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = {
             Surface(
-                shape = RoundedCornerShape(50),
+                shape = SkinCornerShape(50),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 modifier = Modifier
                     .padding(top = 12.dp, bottom = 8.dp)
@@ -932,7 +934,7 @@ private fun AddToOfflinePlaylistDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                androidx.compose.material3.IconButton(
+                com.lastwave.app.ui.theme.ThemedIconButton(
                     onClick = { showCreateDialog = true },
                     modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                 ) {
@@ -941,7 +943,7 @@ private fun AddToOfflinePlaylistDialog(
             }
 
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = SkinCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -973,7 +975,7 @@ private fun AddToOfflinePlaylistDialog(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = playlistListMaxHeight),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = playlistListMaxHeight).roundedViewport(),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     itemsIndexed(playlists, key = { _, p -> p.id }) { _, playlist ->
@@ -994,7 +996,7 @@ private fun AddToOfflinePlaylistDialog(
                             onClick = {
                                 selectedIds = if (selected) selectedIds - playlist.id else selectedIds + playlist.id
                             },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = SkinCornerShape(18.dp),
                             color = rowColor,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -1003,7 +1005,7 @@ private fun AddToOfflinePlaylistDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = SkinCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer,
                                     modifier = Modifier.size(44.dp),
                                 ) {

@@ -1,6 +1,8 @@
 package com.lastwave.app.ui.album
 
 import com.lastwave.app.ui.common.scrollIfLong
+import com.lastwave.app.ui.skin.SkinCard
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,22 +47,22 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.Button
+import com.lastwave.app.ui.theme.ThemedButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
+import com.lastwave.app.ui.theme.ThemedFilledIconButton as FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import com.lastwave.app.ui.theme.ThemedFilledTonalIconButton as FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.lastwave.app.ui.theme.ThemedIcon as Icon
+import com.lastwave.app.ui.theme.ThemedIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.lastwave.app.ui.theme.ThemedTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -94,7 +96,7 @@ import com.lastwave.app.data.model.ArtistAlbumItem
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.ui.common.AnimatedTopBarSurface
 import com.lastwave.app.ui.common.ArtworkImage
-import com.lastwave.app.ui.common.ExpressiveGroupTrackRow
+import com.lastwave.app.ui.skin.skinDetailFrame
 import com.lastwave.app.ui.common.ExpressiveLoadingIndicator
 import com.lastwave.app.ui.common.GroupGap
 import com.lastwave.app.ui.common.groupPositionFor
@@ -157,13 +159,13 @@ fun AlbumDetailScreen(
 
     val albumData = (uiState as? AlbumUiState.Success)?.data
 
-    Box(
+    com.lastwave.app.ui.skin.SkinDetailBox(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
         // 1. Full-Bleed Cover Art Background at Top with smooth parallax physics
-        if (albumData != null) {
+        if (albumData != null && com.lastwave.app.ui.skin.skinDetailLayout() == com.lastwave.app.data.skin.SkinDetailLayout.DEFAULT) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -251,8 +253,9 @@ fun AlbumDetailScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 150.dp)
-                                .padding(horizontal = 4.dp),
+                                .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + com.lastwave.app.ui.skin.skinDetailHeroGap())
+                                .padding(horizontal = 4.dp)
+                                .skinDetailFrame(),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -283,9 +286,10 @@ fun AlbumDetailScreen(
                                             Surface(
                                                 onClick = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                                    onOpenArtist(artName, if (splitArtists.size == 1) data.artistBrowseId else null)
+                                                    val artistId = data.artistBrowseId.takeIf { splitArtists.size == 1 }
+                                                    if (artistId != null || !com.lastwave.app.util.ArtistHelper.isUnknownArtist(artName)) onOpenArtist(artName, artistId)
                                                 },
-                                                shape = RoundedCornerShape(12.dp),
+                                                shape = SkinCornerShape(12.dp),
                                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
                                             ) {
                                                 Text(
@@ -318,7 +322,7 @@ fun AlbumDetailScreen(
 
                                 if (isAlbumPlaying) {
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = SkinCornerShape(12.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
                                         modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
                                     ) {
@@ -368,7 +372,7 @@ fun AlbumDetailScreen(
                                             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                                             viewModel.saveToLibrary()
                                         },
-                                        enabled = !saveState.isSaving && !saveState.savedToLibrary && data.tracks.isNotEmpty(),
+                                        enabled = !saveState.isSaving && data.tracks.isNotEmpty(),
                                         shapes = IconButtonDefaults.shapes(),
                                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                                             containerColor = if (saveState.savedToLibrary) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
@@ -377,7 +381,7 @@ fun AlbumDetailScreen(
                                     ) {
                                         Icon(
                                             if (saveState.savedToLibrary) Icons.Rounded.Check else Icons.Rounded.BookmarkAdd,
-                                            contentDescription = if (saveState.savedToLibrary) "Saved to library" else "Save album to library",
+                                            contentDescription = stringResource(if (saveState.savedToLibrary) R.string.alb_saved_cd else R.string.alb_save_cd),
                                             modifier = Modifier.size(22.dp),
                                             tint = if (saveState.savedToLibrary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
                                         )
@@ -546,8 +550,9 @@ fun AlbumDetailScreen(
                             (playbackState.current?.artist.isNullOrBlank() || playbackState.current?.artist.equals(track.artist, ignoreCase = true))
 
                         val position = groupPositionFor(index, data.tracks.size)
-                        ExpressiveGroupTrackRow(
+                        com.lastwave.app.ui.skin.SkinDetailTrackRow(
                             title = track.title,
+                            isExplicit = track.isExplicit,
                             subtitle = if (track.artist.isNotBlank() &&
                                 !com.lastwave.app.util.ArtistHelper.isPlayCountOrStat(track.artist) &&
                                 !track.artist.equals(data.artist, ignoreCase = true)
@@ -575,7 +580,7 @@ fun AlbumDetailScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp)),
+                                        .clip(SkinCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     ArtworkImage(
@@ -618,8 +623,8 @@ fun AlbumDetailScreen(
                     // 4. Description / Wiki Card
                     if (!data.description.isNullOrBlank()) {
                         item(key = "album_description") {
-                            Card(
-                                shape = RoundedCornerShape(20.dp),
+                            SkinCard(
+                                shape = SkinCornerShape(20.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -729,7 +734,7 @@ fun AlbumDetailScreen(
                         exit = fadeOut() + scaleOut(targetScale = 0.9f),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))) {
+                            Box(modifier = Modifier.size(32.dp).clip(SkinCornerShape(8.dp))) {
                                 ArtworkImage(
                                     name = albumData?.title ?: albumTitle,
                                     artist = albumData?.artist ?: artistName,
@@ -793,9 +798,9 @@ private fun AlbumCard(
     onClick: () -> Unit,
     artist: String = "",
 ) {
-    Card(
+    SkinCard(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = SkinCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.width(150.dp),
@@ -804,7 +809,7 @@ private fun AlbumCard(
             Box(
                 modifier = Modifier
                     .size(130.dp)
-                    .clip(RoundedCornerShape(16.dp)),
+                    .clip(SkinCornerShape(16.dp)),
             ) {
                 ArtworkImage(
                     name = item.title,
@@ -815,7 +820,7 @@ private fun AlbumCard(
                 )
                 if (!item.year.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = SkinCornerShape(8.dp),
                         color = Color.Black.copy(alpha = 0.65f),
                         modifier = Modifier
                             .align(Alignment.BottomStart)

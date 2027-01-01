@@ -5,6 +5,7 @@ import android.content.Context
 import com.lastwave.core.sync.PlaybackCommand.Action as Act
 import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
+import com.lastwave.core.sync.WearLikeState
 import com.lastwave.core.sync.WearLyricsPayload
 import com.lastwave.core.sync.WearPlaybackState
 import com.lastwave.core.sync.WearPlaylistItem
@@ -48,6 +49,8 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
     val playlistTotalCounts = _playlistTotalCounts.asStateFlow()
     private val _lyricsCache = MutableStateFlow<Map<String, WearLyricsPayload>>(emptyMap())
     val lyricsCache = _lyricsCache.asStateFlow()
+    private val _likeState = MutableStateFlow<WearLikeState?>(null)
+    val likeState = _likeState.asStateFlow()
     private val _isPhoneConnected = MutableStateFlow(false)
     val isPhoneConnected = _isPhoneConnected.asStateFlow()
     private val _syncError = MutableStateFlow<String?>(null)
@@ -159,7 +162,7 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
     override fun updatePlaylistPage(page: WearPlaylistTracksResponse) {
         _playlistTracks.update { current ->
             val merged = mergePlaylistPage(current[page.playlistId].orEmpty(), page)
-                .map { it.copy(artworkUrl = localArtwork(it.artworkUrl)) }
+                .map { it.copy(artworkUrl = localArtwork(it.artworkUrl), remoteArtworkUrl = it.remoteArtworkUrl ?: it.artworkUrl) }
             current + (page.playlistId to merged)
         }
         _playlistTotalCounts.update { it + (page.playlistId to page.totalCount) }
@@ -208,6 +211,9 @@ class WearRepository(private val context: Context) : WearPayloadReceiver {
     /** Lyrics kept from an earlier play, if any. */
     fun storedLyrics(songId: String): WearLyricsPayload? =
         runCatching { lyricsPrefs.getString("l_$songId", null)?.let { json.decodeFromString<WearLyricsPayload>(it) } }.getOrNull()
+    override fun updateLike(state: WearLikeState) { _likeState.value = state }
+
+    fun setWatchVolume(fraction: Float) = updateWatchPlaybackState(_watchPlaybackState.value.copy(volumeFraction = fraction))
 
     @Synchronized
     fun registerArtwork(source: String, local: String) {

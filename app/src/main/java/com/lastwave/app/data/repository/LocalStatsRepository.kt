@@ -9,6 +9,7 @@ import com.lastwave.app.data.local.db.SongPlayStatsEntity
 import com.lastwave.app.data.local.db.SongPlayStatsSummary
 import com.lastwave.app.data.local.db.listeningTrackKey
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -16,9 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** Saved playlists and downloads describe a library, not listening activity. */
@@ -41,6 +40,7 @@ class LocalStatsRepository @Inject constructor(
     )
 
     private data class SnapshotKey(
+        val revision: Long,
         val legacySize: Int,
         val legacyPlays: Long,
         val legacyDuration: Long,
@@ -49,6 +49,7 @@ class LocalStatsRepository @Inject constructor(
     )
 
     private data class FastSnapshotKey(
+        val revision: Long,
         val historyLimit: Int,
         val legacySize: Int,
         val legacyPlays: Long,
@@ -62,6 +63,8 @@ class LocalStatsRepository @Inject constructor(
         val newestHistoryMs: Long,
     )
 
+    private val cacheRevision = AtomicLong()
+
     @Volatile
     private var cachedSnapshot: Pair<SnapshotKey, LocalStats>? = null
 
@@ -71,6 +74,7 @@ class LocalStatsRepository @Inject constructor(
     suspend fun load(): LocalStats = withContext(Dispatchers.Default) {
         // Last.fm's API now needs a paid Pro plan, so a connected ListenBrainz is the main source.
         runCatching { listenBrainz.stats() }.getOrNull()?.let { return@withContext it }
+        val revision = cacheRevision.get()
         val legacy = songPlayStatsDao.getAll()
         val history = historyDao.getAll()
         var legacyPlays = 0L
@@ -80,6 +84,7 @@ class LocalStatsRepository @Inject constructor(
             legacyDuration += row.totalPlayTimeMs
         }
         val key = SnapshotKey(
+            revision = revision,
             legacySize = legacy.size,
             legacyPlays = legacyPlays,
             legacyDuration = legacyDuration,
@@ -93,6 +98,7 @@ class LocalStatsRepository @Inject constructor(
     }
 
     suspend fun loadFast(historyLimit: Int = 240): LocalStats = withContext(Dispatchers.Default) {
+        val revision = cacheRevision.get()
         val clampedLimit = historyLimit.coerceAtLeast(1)
         val (snapshot, listeningTimeMs) = coroutineScope {
             val legacyDef = async { songPlayStatsDao.getSummaries() }
@@ -104,6 +110,7 @@ class LocalStatsRepository @Inject constructor(
         }
         val (legacy, listens, albumSummaries, rawRecent) = snapshot
         val key = FastSnapshotKey(
+            revision = revision,
             historyLimit = clampedLimit,
             legacySize = legacy.size,
             legacyPlays = legacy.sumOf { it.playCount },
@@ -130,8 +137,8 @@ class LocalStatsRepository @Inject constructor(
     )
 
     /** Dated ranges need neither lifetime GROUP BY scans nor years of imported listens. */
-    suspend fun loadStatsScreenData(sinceMillis: Long, source: String? = null): StatsScreenData = withContext(Dispatchers.Default) {
-        val history = historyDao.getTimelineEvents(sinceMillis, source)
+    suspend fun loadStatsScreenData(sinceMillis: Long, source: String? = null, account: String? = null): StatsScreenData = withContext(Dispatchers.Default) {
+        val history = historyDao.getTimelineEvents(sinceMillis, source, account)
         val artwork = if (history.isEmpty()) emptyMap() else {
             val keys = history.map { it.trackKey }.distinct()
             // Stay below SQLite's bind-parameter limit on older Android releases.
@@ -174,16 +181,16 @@ class LocalStatsRepository @Inject constructor(
     }
 
     /** SQL summary for a single scrobble source (e.g. 'listenbrainz') enriched with local metadata. */
-    suspend fun loadSourceSummary(source: String, historyLimit: Int = 2000): LocalStats = withContext(Dispatchers.Default) {
+    suspend fun loadSourceSummary(source: String, historyLimit: Int = 2000, account: String? = null): LocalStats = withContext(Dispatchers.Default) {
         val (legacyArt, listens, albumSummaries, recentRaw) = coroutineScope {
             val artDef = async { songPlayStatsDao.getSummaries() }
-            val listensDef = async { historyDao.getTrackSummariesForSource(source) }
-            val albumsDef = async { historyDao.getAlbumSummariesForSource(source) }
-            val recentDef = async { historyDao.getRecentForSource(source, historyLimit.coerceAtLeast(1)) }
+            val listensDef = async { historyDao.getTrackSummariesForSource(source, account) }
+            val albumsDef = async { historyDao.getAlbumSummariesForSource(source, account) }
+            val recentDef = async { historyDao.getRecentForSource(source, historyLimit.coerceAtLeast(1), account) }
             Quad4(artDef.await(), listensDef.await(), albumsDef.await(), recentDef.await())
         }
         val legacyArtOnly = legacyArt.map { it.copy(playCount = 0L, totalPlayTimeMs = 0L, lastPlayedAtMillis = 0L) }
-        buildStatsFromSummaries(legacyArtOnly, listens, albumSummaries, recentRaw, maxRankings = 50)
+        buildStatsFromSummaries(legacyArtOnly, listens, albumSummaries, distinctListeningHistory(recentRaw), maxRankings = 50)
     }
 
     private fun buildStatsFromSummaries(
@@ -217,6 +224,7 @@ class LocalStatsRepository @Inject constructor(
                 totalPlayTimeMs = previous.totalPlayTimeMs + row.totalPlayTimeMs,
                 lastPlayedAtMillis = maxOf(previous.lastPlayedAtMillis, row.lastPlayedAtMillis),
                 album = previous.album.ifBlank { row.album },
+                videoId = previous.videoId ?: row.videoId,
             )
         }
         val keys = legacyByKey.keys + listensByKey.keys
@@ -300,6 +308,7 @@ class LocalStatsRepository @Inject constructor(
                 totalPlayTimeMs = previous.totalPlayTimeMs + row.totalPlayTimeMs,
                 lastPlayedAtMillis = maxOf(previous.lastPlayedAtMillis, row.lastPlayedAtMillis),
                 album = previous.album.ifBlank { row.album },
+                videoId = previous.videoId ?: row.videoId,
             )
         }
         return buildTracksFromMaps(legacyByKey.keys + listensByKey.keys, legacyByKey, listensByKey)
@@ -322,7 +331,7 @@ class LocalStatsRepository @Inject constructor(
             artworkUrl = old?.artworkUrl,
             timestampMillis = maxOf(old?.lastPlayedAtMillis ?: 0L, recent?.lastPlayedAtMillis ?: 0L).takeIf { it > 0L },
             playCount = plays.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            videoId = old?.videoId,
+            videoId = old?.videoId ?: recent?.videoId,
             album = recent?.album.orEmpty(),
             durationMs = maxOf(old?.totalPlayTimeMs ?: 0L, recent?.totalPlayTimeMs ?: 0L),
         )
@@ -330,17 +339,20 @@ class LocalStatsRepository @Inject constructor(
 
     private data class Quad4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
+    fun invalidate() {
+        // Loads already in flight keep their old revision and cannot be reused after an import.
+        cacheRevision.incrementAndGet()
+        cachedSnapshot = null
+        cachedFastSnapshot = null
+    }
+
     fun observeChanges(): Flow<Unit> = combine(
         historyDao.observeCount(),
         songPlayStatsDao.observeChangeToken(),
-    ) { count, token -> count to token }
-        .distinctUntilChanged()
-        .drop(1)
-        .map {
-            cachedSnapshot = null
-            cachedFastSnapshot = null
-            Unit
-        }
+    ) { _, _ ->
+        // Room also emits equal counts when a matched import enriches videoId or duration.
+        invalidate()
+    }.drop(1)
 }
 
 private fun cleanMemoized(
@@ -385,6 +397,7 @@ internal fun distinctListeningHistory(events: List<ListeningHistoryEntity>): Lis
                 local.copy(
                     durationMs = sameListen.maxOf { it.durationMs },
                     album = local.album.ifBlank { sameListen.firstOrNull { it.album.isNotBlank() }?.album.orEmpty() },
+                    videoId = local.videoId ?: sameListen.firstNotNullOfOrNull { it.videoId },
                 ),
             )
         }
@@ -410,7 +423,10 @@ internal fun aggregateLocalStats(
         val playCount = if (rows.size == 1) latest.playCount else rows.sumOf { it.playCount }
         val durationMs = if (rows.size == 1) latest.totalPlayTimeMs else rows.sumOf { it.totalPlayTimeMs }
         val art = latest.artworkUrl ?: rows.firstNotNullOfOrNull { it.artworkUrl }
-        legacyByKey[key] = latest.copy(title = title, artist = artist, playCount = playCount, totalPlayTimeMs = durationMs, artworkUrl = art)
+        legacyByKey[key] = latest.copy(
+            title = title, artist = artist, playCount = playCount, totalPlayTimeMs = durationMs, artworkUrl = art,
+            videoId = latest.videoId ?: rows.firstNotNullOfOrNull { it.videoId },
+        )
     }
 
     val eventsByKey = HashMap<String, MutableList<ListeningHistoryEntity>>(history.size / 2 + 16)
@@ -446,7 +462,7 @@ internal fun aggregateLocalStats(
                 artworkUrl = art,
                 timestampMillis = maxOf(old?.lastPlayedAtMillis ?: 0L, first?.listenedAtMillis ?: 0L).takeIf { it > 0L },
                 playCount = plays,
-                videoId = old?.videoId,
+                videoId = old?.videoId ?: listens.firstNotNullOfOrNull { it.videoId },
                 album = albumName,
                 durationMs = durationMs,
             ),
